@@ -19,16 +19,16 @@ export function allowedNow(policy: Window, date: string, clock: string) {
   return policy.days.includes(weekday)
 }
 
-export const actions = ['manageAccess', 'setLimits', 'Expense', 'Purchase', 'Margin', 'Discount', 'review', 'audit', 'catalogueRead', 'manageCatalogue']
+export const actions = ['manageAccess', 'setLimits', 'Expense', 'Purchase', 'Margin', 'Discount', 'review', 'audit', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock', 'controlStock', 'matchBill']
 const grants = new Map([
   ['Manager', actions],
-  ['Accounts', ['Expense', 'review']],
-  ['Inventory', ['Purchase', 'catalogueRead', 'manageCatalogue']],
-  ['Sales', ['Margin', 'Discount', 'catalogueRead']],
+  ['Accounts', ['Expense', 'review', 'purchaseRead', 'matchBill']],
+  ['Inventory', ['Purchase', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock']],
+  ['Sales', ['Margin', 'Discount', 'catalogueRead', 'checkAvailability']],
 ])
 
 export function permissions(role: string, denied: string[], readOnly: boolean) {
-  return (grants.get(role) ?? []).filter(action => !denied.includes(action) && (!readOnly || action === 'audit' || action === 'catalogueRead'))
+  return (grants.get(role) ?? []).filter(action => !denied.includes(action) && (!readOnly || ['audit','catalogueRead','checkAvailability', 'stockRead','purchaseRead'].includes(action)))
 }
 
 export function canReview(user: { id: string; role: string }, row: {

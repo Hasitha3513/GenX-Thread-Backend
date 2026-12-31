@@ -12,8 +12,8 @@ export async function exerciseAccess(pool: Pool) {
   assert.equal(allowedNow(night, '2026-12-28', '06:00'), false)
   assert.equal(allowedNow({ ...night, until: '2026-12-27' }, '2026-12-28', '02:00'), false)
   assert.deepEqual(permissions('Unknown', [], false), [])
-  assert.deepEqual(permissions('Manager', [], true), ['audit', 'catalogueRead'])
-  assert.deepEqual(permissions('Inventory', ['Purchase'], false), ['catalogueRead', 'manageCatalogue'])
+  assert.deepEqual(permissions('Manager', [], true), ['audit', 'catalogueRead','checkAvailability','stockRead','purchaseRead'])
+  assert.deepEqual(permissions('Inventory', ['Purchase'], false), ['catalogueRead', 'manageCatalogue','checkAvailability','stockRead','purchaseRead','stock'])
   await pool.query(`INSERT INTO genx.companies(code,name) VALUES ('LOCAL','Local'),('FAR','External');
     INSERT INTO genx.branches(company,id,name) VALUES ('LOCAL','HQ','Home'),('LOCAL','B1','B1'),('FAR','HQ','Other')`)
   async function member(name: string, role: string, company = 'LOCAL', branch = 'HQ') {

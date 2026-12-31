@@ -15,12 +15,17 @@ export async function readGroups(db: PoolClient, scope: Scope) {
 
 export async function readTyres(db: PoolClient, scope: Scope, published: boolean, model?: string, id?: string) {
   const result = await db.query<{profile: Tyre; version: number; slug: string; vehicle: string; fitments: Variant['fitments']}>(`
-    SELECT t.profile,t.version,t.slug,t.vehicle,
+    SELECT t.profile || CASE WHEN $3 AND levels.on_hand IS NOT NULL THEN
+        jsonb_build_object('stock',levels.free,'availability',CASE WHEN levels.free=0 OR t.profile->>'availability'='unavailable' THEN 'unavailable'
+        WHEN t.profile->>'price' IS NULL THEN 'enquiry' ELSE 'available' END)
+        ELSE '{}'::jsonb END AS profile,t.version,t.slug,t.vehicle,
       coalesce((SELECT jsonb_agg(f.match || jsonb_build_object('id',f.id) ORDER BY f.id)
         FROM genx.fitments f WHERE f.company=t.company AND f.branch=t.branch AND f.sku=t.id
           AND f.withdrawn_at IS NULL),'[]') AS fitments
-    FROM genx.tyres t WHERE company=$1 AND branch=$2 AND (NOT $3 OR published)
-      AND ($4::text IS NULL OR slug=$4) AND ($5::text IS NULL OR id=$5)
+    FROM genx.tyres t LEFT JOIN genx.stock_levels levels ON levels.company=t.company AND levels.branch=t.branch
+        AND levels.sku=t.id AND $3
+    WHERE t.company=$1 AND t.branch=$2 AND (NOT $3 OR t.published)
+      AND ($4::text IS NULL OR t.slug=$4) AND ($5::text IS NULL OR t.id=$5)
     ORDER BY sort_key`, [...scope, published, model, id])
   return result.rows.map(({ profile, ...meta }) => ({ ...profile, ...meta }))
 }
@@ -81,7 +86,7 @@ export async function changeCatalogue(db: PoolClient, scope: Scope, actor: strin
   if (action === 'product') {
     const { product, version } = validate(writeProduct, input)
     const { rows } = await db.query(`SELECT id,version,profile FROM genx.tyres WHERE company=$1 AND branch=$2
-      AND (id=$3 OR slug=$4)`, [...scope,product.id,slug(product.brand+' '+product.name)])
+      AND (id=$3 OR slug=$4) FOR UPDATE`, [...scope,product.id,slug(product.brand+' '+product.name)])
     const old = rows.find(row => row.id === product.id)
     compareVersion(version, old?.version)
     if (!visible(groupTree(groups).get(product.tyreGroup)) && (product.published || old?.profile.tyreGroup !== product.tyreGroup))
@@ -94,6 +99,9 @@ export async function changeCatalogue(db: PoolClient, scope: Scope, actor: strin
       if (old.profile.size !== product.size || old.profile.rating !== product.rating || old.profile.construction !== product.construction ||
           old.profile.loadIndex !== product.loadIndex || old.profile.speedSymbol !== product.speedSymbol ||
           old.profile.rim !== product.rim || old.profile.position !== product.position || product.reference) {
+        const stored = await db.query(`SELECT 1 FROM genx.lots WHERE company=$1 AND branch=$2 AND sku=$3 LIMIT 1`,
+          [...scope,product.id])
+        if (stored.rowCount) throw new RequestError(409,'STOCK_SPEC_LOCKED')
         await db.query(`UPDATE genx.fitments SET withdrawn_at=now()
           WHERE company=$1 AND branch=$2 AND sku=$3 AND withdrawn_at IS NULL`, [...scope, product.id])
       }

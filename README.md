@@ -40,7 +40,7 @@ The Python checks require PyYAML and jsonschema. CI runs these checks for main p
 
 ## Company and branch authentication
 
-Apply migrations through version 4 before starting. For a new company, run `npm run provision < private-company.json` after building. Supply a private document via standard input from outside the checkout. Replace the password placeholder with a unique operator-generated password of 12–256 characters. Provisioning creates all records in a single transaction and rejects duplicate companies. Store credentials separately and remove the temporary input after use.
+Apply migrations through version 5 before starting. For a new company, run `npm run provision < private-company.json` after building. Supply a private document via standard input from outside the checkout. Replace the password placeholder with a unique operator-generated password of 12–256 characters. Provisioning creates all records in a single transaction and rejects duplicate companies. Store credentials separately and remove the temporary input after use.
 
 ```json
 {
@@ -190,3 +190,9 @@ Example product creation body
 Use an existing visible category ID and an approved image asset. Record depth in millimetres. A season requires specSource. Reference products require a source, enquiry status and null price. The optional price is a display amount in whole LKR and availability is a manual status. Stock reservations, FIFO and checkout repricing belong to the inventory and sales modules.
 
 A vehicle match needs an inclusive model-year range, supporting evidence and a verification date. Overlapping matches for the same SKU, vehicle, trim and axle are rejected. Changes to size, construction, rating, load index, speed symbol, rim or position withdraw prior verifications. Fitment changes advance the product version. Changing model identity requires a new SKU to preserve existing canonical URLs.
+
+## Inventory and purchasing
+
+Run `npm run build` and `npm run migrate -- up` before starting the v5 backend. Provision the branch, publish the tyre catalogue, then use [the purchasing API](contracts/purchasing.md). Apply migrations before serving traffic. Version 5 down removes supplier, purchase and stock history. Use a disposable database for rollback tests. Existing catalogue entries keep their manual availability until their first inventory lot. Tracked SKUs show free stock after active reservations, in-transit dispatches and quality holds. The SKU specification is locked after its first lot.
+
+The end-to-end test in test/inventory.ts uses PostgreSQL and authenticated HTTP requests. It includes an independent purchase approval, a second attempt at the same receipt, split landed costs, discrepancy correction, a short branch delivery and simultaneous requests for the final unit. It compares every physical lot total with the movement history.

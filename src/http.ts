@@ -1,3 +1,4 @@
+import { inventoryPath } from './inventory.ts'
 import { publicRoute } from './storefront.ts'
 import { RequestError } from './request.ts'
 import { authRoutes, type AuthOptions } from './auth.ts'
@@ -13,7 +14,7 @@ export function createApp(check: () => Promise<void>, log: (line: string) => voi
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Content-Type', 'application/json')
     const path = req.url?.split('?')[0] ?? ''
-    const route = publicRoute(path) ?? (path === '/health/live' || path === '/health/ready' || api?.routes.has(path) ? path : 'unknown')
+    const route = inventoryPath(path,req.method)?.route ?? publicRoute(path) ?? (path === '/health/live' || path === '/health/ready' || api?.routes.has(path) ? path : 'unknown')
     res.once('finish', () => log(JSON.stringify({
       event: 'request', requestId, route, method: req.method, status: res.statusCode,
       durationMs: Math.round(performance.now() - started),
