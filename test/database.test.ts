@@ -1,3 +1,4 @@
+import { exerciseAccess } from './access.ts'
 import { exerciseAuth } from './auth.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -22,12 +23,14 @@ test('isolated PostgreSQL bootstrap, concurrent replay, transactional failure an
   await Promise.all([migrate(pool, 'up'), migrate(pool, 'up')])
   await checkDatabase(pool)
   const applied = await pool.query('SELECT version FROM public.genx_migrations ORDER BY version')
-  assert.deepEqual(applied.rows, [{ version: 1 }, { version: 2 }])
+  assert.deepEqual(applied.rows, [{ version: 1 }, { version: 2 }, { version: 3 }])
   await t.test('company, branch and authentication HTTP journeys', () => exerciseAuth(pool))
+  await t.test('branch policy, independent review and audit', () => exerciseAccess(pool))
   await migrate(pool, 'down')
   await assert.rejects(checkDatabase(pool))
   await migrate(pool, 'up')
   await checkDatabase(pool)
+  await migrate(pool, 'down')
   await migrate(pool, 'down')
   await migrate(pool, 'down')
   await pool.query('DROP TABLE public.genx_migrations')

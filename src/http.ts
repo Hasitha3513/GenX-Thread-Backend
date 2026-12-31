@@ -1,4 +1,5 @@
-import { authRoutes, RequestError, type AuthOptions } from './auth.ts'
+import { RequestError } from './request.ts'
+import { authRoutes, type AuthOptions } from './auth.ts'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 

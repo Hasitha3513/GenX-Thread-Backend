@@ -1,13 +1,10 @@
+import { readJson, RequestError } from './request.ts'
+import { accessRoutes, handleAccess } from './access-routes.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { Pool } from 'pg'
 import { matches, parseLogin } from './credentials.ts'
 
-export class RequestError extends Error {
-  constructor(readonly status: number, readonly code: string) { super(code) }
-}
-
-type Input = Record<string, unknown>
 type Reply = (status: number, body: object) => void
 type Identity = { company: string; id: string; name: string; role: string; branch: string }
 export type AuthOptions = {
@@ -21,27 +18,8 @@ function unauthorized(): never {
   throw new RequestError(401, 'UNAUTHORIZED')
 }
 
-async function readJson(req: IncomingMessage, allowed: string[]): Promise<Input> {
-  if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
-    throw new RequestError(415, 'JSON_REQUIRED')
-  const chunks: Buffer[] = []
-  let size = 0
-  for await (const chunk of req) {
-    size += chunk.length
-    if (size > 8192) throw new RequestError(413, 'BODY_TOO_LARGE')
-    chunks.push(chunk)
-  }
-  try {
-    const input = JSON.parse(Buffer.concat(chunks).toString())
-    if (input && typeof input === 'object' && !Array.isArray(input) &&
-        Object.keys(input).every(key => allowed.includes(key))) return input
-  } catch {
-    // Keep parser details and credentials out of responses.
-  }
-  throw new RequestError(400, 'INVALID_BODY')
-}
-
 const routes = new Map([
+  ...accessRoutes,
   ['/api/v1/auth/login', 'POST'],
   ['/api/v1/auth/google', 'POST'],
   ['/api/v1/auth/logout', 'POST'],
@@ -111,6 +89,7 @@ export function authRoutes({ pool, store, verifyGoogle }: AuthOptions) {
     const token = /^Bearer ([a-zA-Z0-9_-]{43})$/i.exec(req.headers.authorization ?? '')?.[1]
     if (!token) return unauthorized()
     const key = digest(token)
+    if (accessRoutes.has(path)) return handleAccess(pool, key, path, req, reply)
     if (path.endsWith('/logout')) {
       await pool.query('DELETE FROM genx.sessions WHERE digest=$1', [key])
       return reply(200, { signedOut: true })
