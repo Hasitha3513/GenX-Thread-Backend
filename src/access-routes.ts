@@ -1,9 +1,11 @@
+import { management, changeCatalogue, readGroups, readTyres, type Scope } from './catalogue.ts'
 import type { Pool, PoolClient } from 'pg'
 import type { IncomingMessage } from 'node:http'
 import { actions, allowedNow, canReview, permissions } from './access.ts'
 import { readJson, RequestError } from './request.ts'
 
 export const accessRoutes = new Map([
+  ...Object.entries(management).map(([path, spec]) => [path, spec.method] as const),
   ['/api/v1/me/access', 'GET'],
   ['/api/v1/access/members', 'GET'],
   ['/api/v1/access/policy', 'PUT'],
@@ -71,12 +73,14 @@ async function activeSession(db: PoolClient, key: Buffer) {
 
 export async function handleAccess(pool: Pool, key: Buffer, path: string, req: IncomingMessage, reply: Reply) {
   const route = path.split('/').at(-1)!
-  const input = fields[route] ? await readJson(req, fields[route]) : {}
+  const options = management[path as keyof typeof management]
+  const allowedFields = options?.fields ?? fields[route]
+  const input = allowedFields?.length ? await readJson(req, allowedFields) : {}
   const db = await pool.connect()
   try {
     await db.query('BEGIN')
     const user = await activeSession(db, key)
-    const scope = [user.company, user.branch]
+    const scope: Scope = [user.company, user.branch]
     const permitted = permissions(user.role, user.denied, user.readOnly)
     const limits = { expense: Number(user.expense), purchase: Number(user.purchase),
       departments: user.departments, version: user.version }
@@ -95,6 +99,16 @@ export async function handleAccess(pool: Pool, key: Buffer, path: string, req: I
     if (!user.employed || (user.site && user.site !== user.assigned_site) ||
         (user.department && user.department !== user.assigned_department) ||
         !allowedNow(user, user.day, user.clock)) return await deny()
+    if (options) {
+      if (route === 'manage') {
+        if (!permitted.includes('catalogueRead')) return await deny()
+        return await finish(200, { groups: await readGroups(db, scope), products: await readTyres(db, scope, false) })
+      }
+      if (!permitted.includes('manageCatalogue')) return await deny()
+      const result = await changeCatalogue(db, scope, user.id, route, input)
+      await audit('catalogue_' + route, result.id, result)
+      return await finish(input.version === 0 ? 201 : 200, result)
+    }
     if (route === 'access') {
       return await finish(200, { company: user.company, branch: user.branch, role: user.role,
         readOnly: user.readOnly, actions: permitted, timezone: user.timezone,

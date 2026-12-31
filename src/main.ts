@@ -10,6 +10,7 @@ function start() {
   const server = createApp(() => checkDatabase(pool), console.log, {
     pool,
     store: config.store,
+    branch: config.branch,
     verifyGoogle: config.clientId ? googleVerifier(config.clientId) : undefined,
   })
   server.on('error', () => {

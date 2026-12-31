@@ -40,7 +40,7 @@ The Python checks require PyYAML and jsonschema. CI runs these checks for main p
 
 ## Company and branch authentication
 
-Apply migrations through version 3 before starting. For a new company, run `npm run provision < private-company.json` after building. Supply a private document via standard input from outside the checkout. Replace the password placeholder with a unique operator-generated password of 12–256 characters. Provisioning creates all records in a single transaction and rejects duplicate companies. Store credentials separately and remove the temporary input after use.
+Apply migrations through version 4 before starting. For a new company, run `npm run provision < private-company.json` after building. Supply a private document via standard input from outside the checkout. Replace the password placeholder with a unique operator-generated password of 12–256 characters. Provisioning creates all records in a single transaction and rejects duplicate companies. Store credentials separately and remove the temporary input after use.
 
 ```json
 {
@@ -126,3 +126,67 @@ Example request and decision bodies follow. Use the returned request UUID for th
 Managers can review another operator's pending requests. Accounts can review Manager-originated Discount and Margin requests. Self-review is denied. A competing decision returns 409. The request snapshot and decision are review records only. Later commerce modules must load authoritative document values, recheck stock, margin, price and policy, and bind posting to the reviewed revision in one transaction.
 
 Policy changes, limit changes, submissions, decisions and permission denials write branch-scoped audit events. Database triggers reject editing, deleting or truncating the audit table. Use a separate migration owner and restrict runtime database privileges before deployment.
+
+## Catalogue and tyre data
+
+Apply migration 4 and provision the company and branch before importing. The public API reads STORE_COMPANY and STORE_BRANCH (default HQ) from server configuration. The authenticated management API always uses the active session branch. A disabled store or unknown public SKU returns 404.
+
+### Bootstrap a store
+
+Use Node 24 and a trusted checkout of the GenX Thread frontend. The export script imports the checkout's JavaScript modules. Review the generated file before publishing it. The checked-in frontend is the only input to this export. Browser workspaces and account records stay separate.
+
+```sh
+npm ci
+npm run build
+npm run migrate -- up
+node scripts/export-catalogue.mjs ../GenX-Thread-frontend > /tmp/genx-catalogue.json
+npm run catalogue:import < /tmp/genx-catalogue.json
+node --env-file-if-exists=.env scripts/check-catalogue.mjs ../GenX-Thread-frontend
+```
+
+The importer publishes the supplied variants in source order with enquiry availability and a null price. It validates the whole snapshot and only accepts an empty target branch. Reruns reject existing catalogues to protect operator edits. The comparison script targets a freshly imported store and checks every original link, the complete SKU sequence, vehicle page membership and selected calendar dates. The snapshot contains calendar events for 2026–2035 in frontend priority order. Outside that range the calendar returns an empty list. Product photos resolve under /products/ on the existing frontend asset host.
+
+### Public GET paths under /api/v1
+
+| Path | Response |
+| --- | --- |
+| /public/catalogue | Published variants, reference entries, visible category hierarchy, count and facets |
+| /public/products/{slug}?variant={sku} | Model variants and selected product. The first variant has the canonical frontend path. |
+| /public/vehicles | Vehicle categories and their browse paths |
+| /public/vehicles/{slug} | Published variants for the selected vehicle category |
+| /public/seasons?date=2026-01-01 | Events for an ISO date. Defaults to the branch's current local date. |
+| /storefront/products | Published commercial variants, excluding reference entries |
+| /storefront/products/{id} | Single storefront SKU |
+
+Lists use limit (1–99, default 50) and offset (default 0). Continue with nextOffset until null. Search with q, brand, category, tyreGroup, size, code, rim, tread, season, construction and availability. For example, use /api/v1/public/catalogue?size=205%2F55R16&construction=Radial. Use lang=si or lang=ta for translated product text with English fallback. Merchandising categories include visible descendants. Vehicle browsing describes use cases. A fitment query with make, model, trim, year or axle returns only explicitly verified matches. Check all vehicle fields for a specific fit.
+
+### Authenticated catalogue management
+
+Manager and Inventory can edit, Sales can view. Read-only and action-level denials apply. Each write and its audit record commit together. Use version 0 to create a category or SKU. Use its current version to replace the entire record. On 409 reload and review the latest changes. Hiding a category suppresses its whole subtree. Set published to false to retire a SKU.
+
+| Method and path | JSON input or result |
+| --- | --- |
+| GET /api/v1/catalogue/manage | All branch groups and products with versions and active fitments |
+| PUT /api/v1/catalogue/group | version and group with id, name, parent (empty for root), visible |
+| PUT /api/v1/catalogue/product | version and product matching src/tyres.ts. Remove version, slug, vehicle and fitments from a management row before submitting its full profile. |
+| POST /api/v1/catalogue/verify | id, version and fitment with make, model, variant, year, through, axle, source and verified date |
+| POST /api/v1/catalogue/withdraw | id, version and fitmentId |
+
+Example product creation body
+
+```json
+{
+  "version": 0,
+  "product": {
+    "id": "SKU1", "brand": "Example", "name": "Trail+", "category": "SUVs",
+    "tyreGroup": "suv", "size": "205/55R16", "construction": "Radial",
+    "picture": "/products/sample.webp", "source": "https://example.org/spec",
+    "description": "Mixed surface", "option": "205/55R16", "rating": "4 PR",
+    "rim": "16", "code": "A-1", "details": {}, "published": false
+  }
+}
+```
+
+Use an existing visible category ID and an approved image asset. Record depth in millimetres. A season requires specSource. Reference products require a source, enquiry status and null price. The optional price is a display amount in whole LKR and availability is a manual status. Stock reservations, FIFO and checkout repricing belong to the inventory and sales modules.
+
+A vehicle match needs an inclusive model-year range, supporting evidence and a verification date. Overlapping matches for the same SKU, vehicle, trim and axle are rejected. Changes to size, construction, rating, load index, speed symbol, rim or position withdraw prior verifications. Fitment changes advance the product version. Changing model identity requires a new SKU to preserve existing canonical URLs.

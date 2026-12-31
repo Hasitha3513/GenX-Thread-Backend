@@ -1,3 +1,4 @@
+import { publicCatalogue, publicRoute } from './storefront.ts'
 import { readJson, RequestError } from './request.ts'
 import { accessRoutes, handleAccess } from './access-routes.ts'
 import { createHash, randomBytes } from 'node:crypto'
@@ -10,6 +11,7 @@ type Identity = { company: string; id: string; name: string; role: string; branc
 export type AuthOptions = {
   pool: Pool
   store: string
+  branch?: string
   verifyGoogle?: (token: string) => Promise<string | null>
 }
 
@@ -20,6 +22,14 @@ function unauthorized(): never {
 
 const routes = new Map([
   ...accessRoutes,
+  ['/api/v1/public/catalogue', 'GET'],
+  ['/api/v1/public/products', 'GET'],
+  ['/api/v1/public/products/:id', 'GET'],
+  ['/api/v1/public/vehicles', 'GET'],
+  ['/api/v1/public/vehicles/:id', 'GET'],
+  ['/api/v1/public/seasons', 'GET'],
+  ['/api/v1/storefront/products', 'GET'],
+  ['/api/v1/storefront/products/:id', 'GET'],
   ['/api/v1/auth/login', 'POST'],
   ['/api/v1/auth/google', 'POST'],
   ['/api/v1/auth/logout', 'POST'],
@@ -28,7 +38,7 @@ const routes = new Map([
   ['/api/v1/me/branch', 'PUT'],
 ])
 
-export function authRoutes({ pool, store, verifyGoogle }: AuthOptions) {
+export function authRoutes({ pool, store, branch: publicBranch = 'HQ', verifyGoogle }: AuthOptions) {
   const attempts = new Map<string, { until: number; count: number }>()
   function throttle(address: string) {
     const now = Date.now()
@@ -84,6 +94,9 @@ export function authRoutes({ pool, store, verifyGoogle }: AuthOptions) {
   }
 
   async function handle(path: string, req: IncomingMessage, reply: Reply) {
+    if (publicRoute(req.url?.split('?')[0] ?? '')) {
+      return reply(200, await publicCatalogue(pool, store, publicBranch, req.url!))
+    }
     if (path.endsWith('/login') || path.endsWith('/google'))
       return login(req, path.endsWith('/google'), reply)
     const token = /^Bearer ([a-zA-Z0-9_-]{43})$/i.exec(req.headers.authorization ?? '')?.[1]

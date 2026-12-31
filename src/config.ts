@@ -21,8 +21,10 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
   if (!host.trim() || /[\s/]/.test(host)) throw new Error('Invalid HOST')
   const store = (env.STORE_COMPANY ?? 'HMTP').trim().toUpperCase()
   if (!/^[A-Z][A-Z0-9_-]{1,31}$/.test(store)) throw new Error('Invalid STORE_COMPANY')
+  const branch = env.STORE_BRANCH ?? 'HQ'
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(branch)) throw new Error('Invalid STORE_BRANCH')
   const clientId = env.GOOGLE_CLIENT_ID?.trim()
   if (clientId && !/^[A-Za-z0-9_-]+[.]apps[.]googleusercontent[.]com$/.test(clientId))
     throw new Error('Invalid GOOGLE_CLIENT_ID')
-  return { host, port: Number(port), url: databaseUrl(env.DATABASE_URL), store, clientId }
+  return { host, port: Number(port), url: databaseUrl(env.DATABASE_URL), store, branch, clientId }
 }

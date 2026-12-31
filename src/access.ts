@@ -19,16 +19,16 @@ export function allowedNow(policy: Window, date: string, clock: string) {
   return policy.days.includes(weekday)
 }
 
-export const actions = ['manageAccess', 'setLimits', 'Expense', 'Purchase', 'Margin', 'Discount', 'review', 'audit']
+export const actions = ['manageAccess', 'setLimits', 'Expense', 'Purchase', 'Margin', 'Discount', 'review', 'audit', 'catalogueRead', 'manageCatalogue']
 const grants = new Map([
   ['Manager', actions],
   ['Accounts', ['Expense', 'review']],
-  ['Inventory', ['Purchase']],
-  ['Sales', ['Margin', 'Discount']],
+  ['Inventory', ['Purchase', 'catalogueRead', 'manageCatalogue']],
+  ['Sales', ['Margin', 'Discount', 'catalogueRead']],
 ])
 
 export function permissions(role: string, denied: string[], readOnly: boolean) {
-  return (grants.get(role) ?? []).filter(action => !denied.includes(action) && (!readOnly || action === 'audit'))
+  return (grants.get(role) ?? []).filter(action => !denied.includes(action) && (!readOnly || action === 'audit' || action === 'catalogueRead'))
 }
 
 export function canReview(user: { id: string; role: string }, row: {

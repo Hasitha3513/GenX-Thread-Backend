@@ -9,6 +9,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "node --watch --env-file-if-exists=.env src/main.ts",
+    "catalogue:import": "node --env-file-if-exists=.env dist/src/import-catalogue.js",
     "provision": "node --env-file-if-exists=.env dist/src/provision.js",
     "start": "node --env-file-if-exists=.env dist/src/main.js",
     "migrate": "node --env-file-if-exists=.env dist/src/migrate.js",
@@ -18,7 +19,8 @@
   },
   "dependencies": {
     "jose": "^6.3.1",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",

@@ -1,3 +1,4 @@
+import { catalogueMigration } from './catalogue-schema.ts'
 import { accessMigration } from './access-schema.ts'
 import { identityMigration } from './identity-schema.ts'
 import { createHash } from 'node:crypto'
@@ -8,6 +9,7 @@ const migrations = [
   { version: 1, up: 'CREATE SCHEMA genx', down: 'DROP SCHEMA genx' },
   identityMigration,
   accessMigration,
+  catalogueMigration,
 ]
 
 function checksum(sql: string) {
