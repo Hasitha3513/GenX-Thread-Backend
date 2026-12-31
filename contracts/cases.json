@@ -1,0 +1,50 @@
+[
+  {
+    "op":"checkout", "role":"Customer",
+    "given":"SKU T1 available, unit price 138000, no tax or discounts, sufficient margin",
+    "body":{"name":"Test","phone":"077 000 0011","delivery":"Pickup","method":"Pay on pickup","lines":[{"id":"T1","qty":1,"price":138000}],"expectedTotal":138000},
+    "expected":{"id":"O1","status":"placed","total":138000,"version":1},
+    "invalid":{"expectedTotal":-1},
+    "conflict":"Change the current price before submit. Expect 409 TOTAL_CHANGED and no order."
+  },
+  {
+    "op":"receive","role":"Inventory","id":"P1",
+    "given":"Ordered P1, one T1 at 10000, VAT 18 percent, no other purchase taxes",
+    "body":{"receipt":{"T1":1},"version":1},
+    "expected":{"id":"P1","total":11800,"version":2},
+    "invalid":{"receipt":{"T1":0}},
+    "conflict":"Two receipts against the same version. One commits, the other gets 409. Depot increases by one and input VAT equals 1800."
+  },
+  {
+    "op":"pickupCredit","role":"Accounts","id":"O1",
+    "given":"Ready on 2026-12-01, total 138000, cash received 10000, available credit 128000, 10 days, no uncleared cheque",
+    "body":{"balance":128000,"reason":"Fleet terms agreed","version":4},
+    "expected":{"id":"O1","balance":128000,"dueDate":"2026-12-11","originalMethod":"Pay on pickup","version":5},
+    "invalid":{"reason":" "},
+    "conflict":"Sales gets 403. Stale balance gets 409. Available credit 127999 gets 422. Approval creates zero receipts."
+  },
+  {
+    "op":"requestReturn","role":"Sales","id":"I1",
+    "given":"Completed invoice I1 with SKU T1, serials OLD-A and NEW-B and one loose unit",
+    "body":{"sku":"T1","qty":1,"reason":"Wrong size","version":2},
+    "expected":{"id":"R1","version":1},
+    "invalid":{"qty":0},
+    "conflict":"Reject a quantity above remaining invoice quantity with 422. Recompute eligibility on approval."
+  },
+  {
+    "op":"resolveReturn","role":"Manager","id":"R1",
+    "given":"Open R1 for one T1. NEW-B originally cost 50000 and is still issued.",
+    "body":{"approve":true,"restock":true,"serials":["new-b"],"version":1},
+    "expected":{"id":"R1","version":2,"status":"approved","returnCost":50000},
+    "invalid":{"serials":["NEW-B","NEW-B"]},
+    "conflict":"Previously returned serial gets 422. Restore only NEW-B to its original batch. OLD-A remains issued. With restock false quarantine the returned unit."
+  },
+  {
+    "op":"preparePayroll","role":"Accounts",
+    "given":"Monthly base 100000, allowance 5000, overtime 500, commission 1000, bonus 4000, APIT 1500, deduction 300, advance recovery 5000. See tests/hr.test.js first scenario.",
+    "body":{"employees":["E1"],"period":"2026-12","confirm":true,"note":"checked"},
+    "expected":{"id":"RUN1","version":1,"lines":[{"employee":"E1","base":100000,"gross":110500,"staffEPF":8480,"employerEPF":12720,"employerETF":3180,"net":95220,"cost":126400}]},
+    "invalid":{"employees":["E1","E1"]},
+    "conflict":"Reject duplicate active employee-period runs. Require independent approval before payment. After one payment outstanding advance is 7000 from 12000."
+  }
+]

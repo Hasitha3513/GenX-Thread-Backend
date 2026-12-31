@@ -1,0 +1,227 @@
+openapi: 3.1.0
+info:
+  title: GenX Thread commerce commands
+  version: 0.1.0
+  description: Proposed Phase 0 contracts. Whole LKR amounts. Resolve company and operator from the session. Check branch membership on every operation.
+servers:
+  - url: /api/v1
+security:
+  - bearer: []
+paths:
+  /branches/{branch}/orders:
+    post:
+      operationId: checkout
+      description: Customer checkout. Reprice against current FIFO and taxes. A review request has no reservation, payment or points movement.
+      parameters: &headers
+        - {in: path, name: branch, required: true, schema: &id {type: string, pattern: '^[A-Za-z0-9_-]{1,100}$'}}
+        - {in: header, name: Idempotency-Key, required: true, schema: *id}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, phone, delivery, method, lines, expectedTotal]
+              properties:
+                name: &text {type: string, pattern: '\S', maxLength: 250}
+                phone: {type: string, pattern: '^[+]?[0-9 ]{7,20}$'}
+                delivery: {const: Pickup}
+                method: {const: Pay on pickup}
+                expectedTotal: &money {type: integer, minimum: 0}
+                lines:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [id, qty, price]
+                    properties:
+                      id: *id
+                      qty: &qty {type: integer, minimum: 1}
+                      price: *money
+      responses:
+        '201':
+          description: Order or pending review created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, total, version]
+                properties:
+                  id: *id
+                  status: {enum: [placed, pending_review]}
+                  total: *money
+                  version: *qty
+        default: &error
+          description: 400 malformed, 401 expired, 403 denied, 404 inaccessible, 409 stale or duplicate, 422 business rule, 500 internal
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, requestId]
+                properties:
+                  code: *id
+                  requestId: *id
+  /branches/{branch}/purchases/{id}/receipts:
+    post:
+      operationId: receive
+      description: Inventory or Manager. Check ordered quantities and record batch movements and input tax atomically.
+      parameters: &existing
+        - {in: path, name: branch, required: true, schema: *id}
+        - {in: header, name: Idempotency-Key, required: true, schema: *id}
+        - {in: path, name: id, required: true, schema: *id}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [receipt, version]
+              properties:
+                version: *qty
+                receipt:
+                  type: object
+                  minProperties: 1
+                  propertyNames: *id
+                  additionalProperties: *qty
+      responses:
+        '201':
+          description: Goods received. Total refers to the purchase document.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, total, version]
+                properties: {id: *id, total: *money, version: *qty}
+        default: *error
+  /branches/{branch}/orders/{id}/pickup-credit:
+    post:
+      operationId: pickupCredit
+      description: Accounts or Manager approves exactly the outstanding balance on a ready pickup. No receipt is posted.
+      parameters: *existing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, balance, reason]
+              properties: {version: *qty, balance: *qty, reason: *text}
+      responses:
+        '200':
+          description: Terms recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, balance, dueDate, originalMethod, version]
+                properties:
+                  id: *id
+                  balance: *qty
+                  dueDate: {type: string, format: date}
+                  originalMethod: *text
+                  version: *qty
+        default: *error
+  /branches/{branch}/invoices/{id}/returns:
+    post:
+      operationId: requestReturn
+      description: Sales or Manager opens a request for the invoiced SKU.
+      parameters: *existing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, sku, qty, reason]
+              additionalProperties: false
+              properties: {version: *qty, sku: *id, qty: *qty, reason: *text}
+      responses:
+        '201':
+          description: Request recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, version]
+                properties: {id: *id, version: *qty}
+        default: *error
+  /branches/{branch}/returns/{id}/decision:
+    post:
+      operationId: resolveReturn
+      description: Sales or Manager subject to approval policy. Verify original allocations and prior returns under lock.
+      parameters: *existing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, approve]
+              properties:
+                version: *qty
+                approve: {type: boolean}
+                restock: {type: boolean}
+                serials: {type: array, items: *text, uniqueItems: true}
+                untagged: *money
+              if: {properties: {approve: {const: true}}}
+              then: {required: [restock]}
+              else: {maxProperties: 2}
+      responses:
+        '200':
+          description: Decision saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, version]
+                properties:
+                  id: *id
+                  status: {enum: [approved, rejected]}
+                  returnCost: *money
+                  version: *qty
+        default: *error
+  /branches/{branch}/payroll/runs:
+    post:
+      operationId: preparePayroll
+      description: Accounts prepares a run for active employees in scope. Review and payment are separate operations.
+      parameters: *headers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [period, employees, confirm, note]
+              properties:
+                period: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}
+                employees: {type: array, minItems: 1, uniqueItems: true, items: *id}
+                confirm: {const: true}
+                note: *text
+      responses:
+        '201':
+          description: Prepared run with employee calculations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, version, lines]
+                properties:
+                  id: *id
+                  version: *qty
+                  lines:
+                    type: array
+                    minItems: 1
+                    items:
+                      type: object
+                      required: [employee, base, gross, staffEPF, employerEPF, employerETF, net, cost]
+                      properties: {employee: *id, base: *money, gross: *money, staffEPF: *money, employerEPF: *money, employerETF: *money, net: *money, cost: *money}
+        default: *error
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}

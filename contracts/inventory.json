@@ -1,0 +1,558 @@
+{
+  "erp": [
+    {
+      "screen": "dashboard",
+      "label": "Dashboard",
+      "module": "Workspace",
+      "read": "/branches/{branch}/dashboard"
+    },
+    {
+      "screen": "approvals",
+      "label": "Approval centre",
+      "module": "Workspace",
+      "read": "/branches/{branch}/approvals"
+    },
+    {
+      "screen": "owner",
+      "label": "Owner dashboard",
+      "module": "Workspace",
+      "read": "/branches/{branch}/owner"
+    },
+    {
+      "screen": "notifications",
+      "label": "Notifications",
+      "module": "Workspace",
+      "read": "/branches/{branch}/notifications"
+    },
+    {
+      "screen": "pos",
+      "label": "Point of sale",
+      "module": "Sales",
+      "read": "/branches/{branch}/pos"
+    },
+    {
+      "screen": "tills",
+      "label": "Cash control",
+      "module": "Accounts",
+      "read": "/branches/{branch}/tills"
+    },
+    {
+      "screen": "banking",
+      "label": "Bank matching",
+      "module": "Accounts",
+      "read": "/branches/{branch}/banking"
+    },
+    {
+      "screen": "serials",
+      "label": "Tyre passports",
+      "module": "Inventory",
+      "read": "/branches/{branch}/serials"
+    },
+    {
+      "screen": "warehouse",
+      "label": "Stock control",
+      "module": "Inventory",
+      "read": "/branches/{branch}/warehouse"
+    },
+    {
+      "screen": "claims",
+      "label": "Warranty claims",
+      "module": "Service",
+      "read": "/branches/{branch}/claims"
+    },
+    {
+      "screen": "financials",
+      "label": "Financial planning",
+      "module": "Management",
+      "read": "/branches/{branch}/financials"
+    },
+    {
+      "screen": "authorise",
+      "label": "Spending limits",
+      "module": "Management",
+      "read": "/branches/{branch}/authorise"
+    },
+    {
+      "screen": "garage",
+      "label": "Fleet & workshop",
+      "module": "Service",
+      "read": "/branches/{branch}/garage"
+    },
+    {
+      "screen": "crm",
+      "label": "Sales & CRM",
+      "module": "Customers",
+      "read": "/branches/{branch}/crm"
+    },
+    {
+      "screen": "supLedger",
+      "label": "Supplier ledger",
+      "module": "Supply",
+      "read": "/branches/{branch}/supLedger"
+    },
+    {
+      "screen": "insights",
+      "label": "Business insights",
+      "module": "Management",
+      "read": "/branches/{branch}/insights"
+    },
+    {
+      "screen": "routes",
+      "label": "Route planning",
+      "module": "Delivery",
+      "read": "/branches/{branch}/routes"
+    },
+    {
+      "screen": "payroll",
+      "label": "HR & payroll",
+      "module": "People",
+      "read": "/branches/{branch}/payroll"
+    },
+    {
+      "screen": "builder",
+      "label": "Report builder",
+      "module": "Management",
+      "read": "/branches/{branch}/builder"
+    },
+    {
+      "screen": "orders",
+      "label": "Online orders",
+      "module": "Sales",
+      "read": "/branches/{branch}/orders"
+    },
+    {
+      "screen": "offers",
+      "label": "Price requests",
+      "module": "Sales",
+      "read": "/branches/{branch}/offers"
+    },
+    {
+      "screen": "dispatch",
+      "label": "Area deliveries",
+      "module": "Delivery",
+      "read": "/branches/{branch}/dispatch"
+    },
+    {
+      "screen": "sales",
+      "label": "Sales & invoices",
+      "module": "Sales",
+      "read": "/branches/{branch}/sales"
+    },
+    {
+      "screen": "cheques",
+      "label": "Cheque register",
+      "module": "Accounts",
+      "read": "/branches/{branch}/cheques"
+    },
+    {
+      "screen": "quotes",
+      "label": "Quotations",
+      "module": "Sales",
+      "read": "/branches/{branch}/quotes"
+    },
+    {
+      "screen": "returns",
+      "label": "Returns & exchanges",
+      "module": "Sales",
+      "read": "/branches/{branch}/returns"
+    },
+    {
+      "screen": "customers",
+      "label": "Customers",
+      "module": "Customers",
+      "read": "/branches/{branch}/customers"
+    },
+    {
+      "screen": "inventory",
+      "label": "Inventory",
+      "module": "Inventory",
+      "read": "/branches/{branch}/inventory"
+    },
+    {
+      "screen": "tyre-care",
+      "label": "Tyre care",
+      "module": "Inventory",
+      "read": "/branches/{branch}/tyre-care"
+    },
+    {
+      "screen": "tyre-categories",
+      "label": "Tyre categories",
+      "module": "Inventory",
+      "read": "/branches/{branch}/tyre-categories"
+    },
+    {
+      "screen": "batches",
+      "label": "Stock batches",
+      "module": "Inventory",
+      "read": "/branches/{branch}/batches"
+    },
+    {
+      "screen": "alerts",
+      "label": "Stock alerts",
+      "module": "Inventory",
+      "read": "/branches/{branch}/alerts"
+    },
+    {
+      "screen": "movements",
+      "label": "Stock movements",
+      "module": "Inventory",
+      "read": "/branches/{branch}/movements"
+    },
+    {
+      "screen": "purchases",
+      "label": "Procurement",
+      "module": "Supply",
+      "read": "/branches/{branch}/purchases"
+    },
+    {
+      "screen": "suppliers",
+      "label": "Suppliers",
+      "module": "Supply",
+      "read": "/branches/{branch}/suppliers"
+    },
+    {
+      "screen": "performance",
+      "label": "Agent incentives",
+      "module": "Management",
+      "read": "/branches/{branch}/performance"
+    },
+    {
+      "screen": "profit",
+      "label": "Profit & ROI",
+      "module": "Management",
+      "read": "/branches/{branch}/profit"
+    },
+    {
+      "screen": "loyalty",
+      "label": "Customer loyalty",
+      "module": "Customers",
+      "read": "/branches/{branch}/loyalty"
+    },
+    {
+      "screen": "ledgers",
+      "label": "Customer ledgers",
+      "module": "Accounts",
+      "read": "/branches/{branch}/ledgers"
+    },
+    {
+      "screen": "credit",
+      "label": "Customer credit",
+      "module": "Accounts",
+      "read": "/branches/{branch}/credit"
+    },
+    {
+      "screen": "books",
+      "label": "Accounting",
+      "module": "Accounts",
+      "read": "/branches/{branch}/books"
+    },
+    {
+      "screen": "petty",
+      "label": "Petty cash",
+      "module": "Accounts",
+      "read": "/branches/{branch}/petty"
+    },
+    {
+      "screen": "taxes",
+      "label": "Tax register",
+      "module": "Accounts",
+      "read": "/branches/{branch}/taxes"
+    },
+    {
+      "screen": "finance",
+      "label": "Income & expenses",
+      "module": "Accounts",
+      "read": "/branches/{branch}/finance"
+    },
+    {
+      "screen": "reports",
+      "label": "Reports",
+      "module": "Management",
+      "read": "/branches/{branch}/reports"
+    },
+    {
+      "screen": "history",
+      "label": "Activity log",
+      "module": "Workspace",
+      "read": "/branches/{branch}/history"
+    },
+    {
+      "screen": "shared",
+      "label": "Workspace controls",
+      "module": "Workspace",
+      "read": "/branches/{branch}/shared"
+    },
+    {
+      "screen": "sourcing",
+      "label": "Supply desk",
+      "module": "Supply",
+      "read": "/branches/{branch}/sourcing"
+    },
+    {
+      "screen": "service",
+      "label": "Tyre lifecycle",
+      "module": "Service",
+      "read": "/branches/{branch}/service"
+    },
+    {
+      "screen": "trade",
+      "label": "Sales fulfilment",
+      "module": "Sales",
+      "read": "/branches/{branch}/trade"
+    },
+    {
+      "screen": "treasury",
+      "label": "Collections & close",
+      "module": "Accounts",
+      "read": "/branches/{branch}/treasury"
+    },
+    {
+      "screen": "engagement",
+      "label": "Customer programmes",
+      "module": "Customers",
+      "read": "/branches/{branch}/engagement"
+    },
+    {
+      "screen": "planning",
+      "label": "Management planning",
+      "module": "Management",
+      "read": "/branches/{branch}/planning"
+    },
+    {
+      "screen": "subscription",
+      "label": "Subscription",
+      "module": "Company",
+      "read": "/branches/{branch}/subscription"
+    },
+    {
+      "screen": "settings",
+      "label": "Settings",
+      "module": "Company",
+      "read": "/branches/{branch}/settings"
+    }
+  ],
+  "storageReferences": {
+    "hmtp:lite": [
+      "src/Motion.jsx",
+      "src/commerce/review/Shop.jsx"
+    ],
+    "hmtp:lang": [
+      "src/PublicLanguage.jsx",
+      "src/commerce/Store.jsx",
+      "src/commerce/suite/locale.js",
+      "src/seasons/Season.jsx"
+    ],
+    "hmtp:basket:": [
+      "src/commerce/Store.jsx",
+      "src/commerce/localList.tsx"
+    ],
+    "hmtp:branch": [
+      "src/commerce/Store.jsx",
+      "src/seasons/storefront.js",
+      "src/services/auth/session.ts",
+      "src/services/storage/browser.js",
+      "src/ui.jsx"
+    ],
+    "hmtp:cart": [
+      "src/commerce/Store.jsx"
+    ],
+    "hmtp:session": [
+      "src/commerce/Store.jsx",
+      "src/services/auth/session.ts"
+    ],
+    "hmtp:wishes:": [
+      "src/commerce/Store.jsx"
+    ],
+    "hmtp:handover:": [
+      "src/commerce/advanced/Offline.jsx"
+    ],
+    "hmtp:tyre-media": [
+      "src/commerce/care/assets.js"
+    ],
+    "hmtp:read:": [
+      "src/commerce/erp/ERP.jsx"
+    ],
+    "hmtp:cleanup:": [
+      "src/commerce/localList.tsx"
+    ],
+    "hmtp:count:": [
+      "src/commerce/review/Shop.jsx"
+    ],
+    "hmtp:measure": [
+      "src/commerce/review/Shop.jsx"
+    ],
+    "hmtp:season-paused": [
+      "src/seasons/Season.jsx"
+    ],
+    "hmtp:staff-scope": [
+      "src/services/auth/session.ts"
+    ],
+    "hmtp:commerce:1": [
+      "src/services/storage/browser.js"
+    ],
+    "genx:subscription-change": [
+      "src/services/storage/subscription.ts"
+    ],
+    "genx:tread:HMTP:G1:subscription:1": [
+      "src/services/storage/subscription.ts"
+    ]
+  },
+  "fileActions": {
+    "src/Globe.jsx": [
+      [
+        2,
+        "land.json'"
+      ]
+    ],
+    "src/app/App.tsx": [
+      [
+        72,
+        "HMTP-raw-recovery.json'"
+      ]
+    ],
+    "src/commerce/Statements.jsx": [
+      [
+        292,
+        "exportCSV("
+      ]
+    ],
+    "src/commerce/advanced/Offline.jsx": [
+      [
+        27,
+        "download("
+      ],
+      [
+        27,
+        "HMTP-outbox.json'"
+      ]
+    ],
+    "src/commerce/advanced/Planning.jsx": [
+      [
+        270,
+        "window.print("
+      ]
+    ],
+    "src/commerce/context.jsx": [
+      [
+        361,
+        "exportCSV("
+      ]
+    ],
+    "src/commerce/erp/Books.jsx": [
+      [
+        165,
+        "csv="
+      ],
+      [
+        188,
+        "csv="
+      ],
+      [
+        240,
+        "csv="
+      ]
+    ],
+    "src/commerce/erp/Cheques.jsx": [
+      [
+        84,
+        "csv="
+      ]
+    ],
+    "src/commerce/erp/Credit.jsx": [
+      [
+        80,
+        "csv="
+      ]
+    ],
+    "src/commerce/erp/Finance.jsx": [
+      [
+        99,
+        "exportCSV("
+      ],
+      [
+        210,
+        "csv="
+      ],
+      [
+        231,
+        "exportCSV("
+      ]
+    ],
+    "src/commerce/erp/Operations.jsx": [
+      [
+        429,
+        "csv="
+      ],
+      [
+        611,
+        "csv="
+      ],
+      [
+        663,
+        "csv="
+      ],
+      [
+        740,
+        "csv="
+      ]
+    ],
+    "src/commerce/erp/Performance.jsx": [
+      [
+        51,
+        "download("
+      ],
+      [
+        52,
+        "exportCSV("
+      ]
+    ],
+    "src/commerce/erp/PettyCash.jsx": [
+      [
+        461,
+        "csv="
+      ]
+    ],
+    "src/commerce/erp/Rewards.jsx": [
+      [
+        98,
+        "csv="
+      ]
+    ],
+    "src/commerce/erp/Taxes.jsx": [
+      [
+        150,
+        "csv="
+      ]
+    ],
+    "src/commerce/suite/Counter.jsx": [
+      [
+        440,
+        "accept=\".csv"
+      ]
+    ],
+    "src/commerce/suite/kit.jsx": [
+      [
+        137,
+        "csv="
+      ]
+    ],
+    "src/components/tables/DataGrid.tsx": [
+      [
+        138,
+        "download("
+      ]
+    ],
+    "src/dialogs.jsx": [
+      [
+        410,
+        "window.print("
+      ]
+    ],
+    "src/features/subscription/index.tsx": [
+      [
+        318,
+        "window.print("
+      ]
+    ]
+  }
+}
