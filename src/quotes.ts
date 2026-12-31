@@ -76,7 +76,7 @@ export async function availableCredit(ctx: Context, id: string) {
   }
 }
 
-async function buildQuote(ctx: Context, raw: unknown, policy: Policy) {
+async function buildQuote(ctx: Context, raw: unknown, policy: Policy, preview = false) {
   const input = commercialInputs.quote.parse(raw)
   const { db, scope, actor, day } = ctx
   const expiry = input.validUntil ?? day
@@ -93,6 +93,9 @@ async function buildQuote(ctx: Context, raw: unknown, policy: Policy) {
   const lines: {
     sku: string
     qty: number
+    brand: string
+    name: string
+    size: string
     price: number
     source: string
     list: number
@@ -114,7 +117,15 @@ async function buildQuote(ctx: Context, raw: unknown, policy: Policy) {
     const eligible = rows.filter((r) => !r.sku || r.sku === item.sku)
     const terms = lowestPrice(list, eligible)
     if (!policy.marginBps) {
-      lines.push({ ...item, ...terms, list, cost: null })
+      lines.push({
+        ...item,
+        brand: product.brand,
+        name: product.name,
+        size: product.size,
+        ...terms,
+        list,
+        cost: null,
+      })
       continue
     }
     const lots = await db.query(
@@ -133,7 +144,15 @@ async function buildQuote(ctx: Context, raw: unknown, policy: Policy) {
       needed -= take
       if (!needed) break
     }
-    lines.push({ ...item, ...terms, list, cost: needed ? null : cost })
+    lines.push({
+      ...item,
+      brand: product.brand,
+      name: product.name,
+      size: product.size,
+      ...terms,
+      list,
+      cost: needed ? null : cost,
+    })
   }
   const base = lines.reduce((value, x) => value + x.qty * x.price, 0)
   const invoice = bill(base, policy.rules, day, false, input.discount)
@@ -150,7 +169,7 @@ async function buildQuote(ctx: Context, raw: unknown, policy: Policy) {
   const id = randomUUID()
   const reason = priced.some((l) => l.below) ? 'Margin' : input.discount ? 'Discount' : null
   let approval: string | null = null
-  if (reason) {
+  if (reason && !preview) {
     const review = await db.query(
       `INSERT INTO genx.approvals(company,branch,requester,requester_role,reason,reference,amount,note)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
@@ -168,17 +187,18 @@ async function buildQuote(ctx: Context, raw: unknown, policy: Policy) {
     marginBps: policy.marginBps,
     reason,
   }
-  await db.query(
-    `INSERT INTO genx.estimates(company,branch,id,actor,party,valid_until,snapshot,approval)
+  if (!preview)
+    await db.query(
+      `INSERT INTO genx.estimates(company,branch,id,actor,party,valid_until,snapshot,approval)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [...scope, id, actor, input.party, expiry, snapshot, approval],
-  )
+      [...scope, id, actor, input.party, expiry, snapshot, approval],
+    )
   return { id, ...snapshot, lines: priced.map(({ cost, ...line }) => line), validUntil: expiry, approval }
 }
 
 export async function commercial(ctx: Context, name: string, data: unknown, policy: Policy) {
   const { db, scope, day, actor } = ctx
-  if (name === 'quote') return buildQuote(ctx, data, policy)
+  if (name === 'quote' || name === 'preview') return buildQuote(ctx, data, policy, name === 'preview')
   if (name === 'rate') {
     const row = priceRule.parse(data)
     if (row.party) await customer(ctx, row.party)
@@ -224,7 +244,7 @@ export async function commercial(ctx: Context, name: string, data: unknown, poli
     const input = commercialInputs.release.parse(data)
     const changed = await db.query(
       `UPDATE genx.credit_exposure SET released=true
-      WHERE company=$1 AND branch=$2 AND estimate=$3 AND NOT released AND outstanding=amount`,
+      WHERE company=$1 AND branch=$2 AND estimate=$3 AND NOT released AND outstanding=amount AND NOT EXISTS (SELECT 1 FROM genx.orders WHERE company=$1 AND branch=$2 AND estimate=$3)`,
       [...scope, input.id],
     )
     ensure(changed.rowCount, 'HOLD_UNAVAILABLE')
@@ -258,6 +278,11 @@ export async function commercial(ctx: Context, name: string, data: unknown, poli
   ensure(!snapshot.reason || (q.status === 'Approved' && q.reviewer !== q.actor), 'REVIEW_REQUIRED')
   ensure(snapshot.policyVersion === policy.version, 'REPRICE_REQUIRED')
   ensure(policy.tenders.counter.includes('On account'), 'CREDIT_DISABLED')
+  const existing = await db.query(
+    'SELECT 1 FROM genx.orders WHERE company=$1 AND branch=$2 AND estimate=$3 UNION ALL SELECT 1 FROM genx.credit_exposure WHERE company=$1 AND branch=$2 AND estimate=$3',
+    [...scope, id],
+  )
+  ensure(!existing.rowCount, 'QUOTE_ALREADY_USED')
   const terms = await availableCredit(ctx, q.party)
   ensure(snapshot.grand <= terms.available, 'CREDIT_UNAVAILABLE')
   const result = await db.query(

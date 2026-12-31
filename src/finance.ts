@@ -1,12 +1,20 @@
 import type { IncomingMessage } from 'node:http'
+import { orderPath, salesInputs, sell, documents } from './sales.ts'
 import { z } from 'zod'
 import { readJson } from './request.ts'
 import { ensure, type Context } from './stock.ts'
 import { availableCredit, commercial, commercialInputs } from './quotes.ts'
 import { bookInputs, books, changeBooks, manualAccounts, settings } from './books.ts'
 
-const writes = { ...commercialInputs, ...bookInputs }
+const writes = { ...commercialInputs, ...bookInputs, ...salesInputs }
 const grants: Record<keyof typeof writes, string> = {
+  pickupCredit: 'setCredit',
+  preview: 'checkout',
+  checkout: 'checkout',
+  order: 'quotePrice',
+  ready: 'quotePrice',
+  cancel: 'quotePrice',
+  invoice: 'issueInvoice',
   policy: 'setPricing',
   rate: 'setPricing',
   period: 'lockBooks',
@@ -19,6 +27,8 @@ const grants: Record<keyof typeof writes, string> = {
   release: 'setCredit',
 }
 const reads = new Map([
+  ['orders', 'viewSales'],
+  ['invoices', 'viewSales'],
   ['settings', 'financeRead'],
   ['ledger', 'financeRead'],
   ['trial', 'financeRead'],
@@ -40,11 +50,14 @@ export async function financeInput(name: string, req: IncomingMessage) {
   if (reads.has(name)) return { name, query, grant: reads.get(name)!, write: null }
   const op = name as keyof typeof writes
   const schema = writes[op]
-  const parsed = schema.safeParse(await readJson(req, Object.keys(schema.shape)))
+  const path = orderPath(req.url ?? '')
+  const fields = Object.keys(schema.shape).filter((key) => !path?.id || key !== 'id')
+  const body = await readJson(req, fields)
+  const parsed = schema.safeParse(path?.id ? { ...body, id: path.id } : body)
   ensure(parsed.success, 'BAD_FINANCE_DATA', 400)
   ensure(!query.size, 'UNEXPECTED_QUERY', 400)
   const key = req.headers['idempotency-key']
-  if (name !== 'allocation')
+  if (name !== 'allocation' && name !== 'preview')
     ensure(typeof key === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(key), 'IDEMPOTENCY_KEY_REQUIRED', 400)
   return { name, query, grant: grants[op], write: { data: parsed.data, key } }
 }
@@ -53,6 +66,7 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
   const { db, scope, actor, role } = ctx
   const { name, query, write } = req
   if (!write) {
+    if (name === 'orders' || name === 'invoices') return documents(ctx, name, query)
     if (name === 'settings') {
       ensure(!query.size, 'INVALID_QUERY', 400)
       return { ...(await settings(ctx)), today: ctx.day, accounts: manualAccounts }
@@ -96,6 +110,10 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
     return books(ctx, name, query)
   }
   const { data, key } = write
+  if (name === 'preview') {
+    const { lines, grand, charges, reason } = await sell(ctx, name, data, await settings(ctx))
+    return { lines, grand, charges, reason }
+  }
   if (name === 'allocation') return commercial(ctx, name, data, await settings(ctx))
   const command = { name, data }
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(scope)])
@@ -109,13 +127,19 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
     return previous.rows[0].response
   }
   const policy = await settings(ctx)
-  const result = Object.hasOwn(bookInputs, name)
-    ? await changeBooks(ctx, name, data, policy)
-    : await commercial(ctx, name, data, policy)
+  const result = Object.hasOwn(salesInputs, name)
+    ? await sell(ctx, name, data, policy)
+    : Object.hasOwn(bookInputs, name)
+      ? await changeBooks(ctx, name, data, policy)
+      : await commercial(ctx, name, data, policy)
   await audit(
     'finance_' + name,
     result.id,
-    name === 'quote' ? { total: result.grand, approval: result.approval } : data,
+    name === 'checkout'
+      ? { total: result.total }
+      : name === 'quote'
+        ? { total: result.grand, approval: result.approval }
+        : data,
   )
   await db.query(
     `INSERT INTO genx.finance_commands(company,branch,actor,key,command,response)

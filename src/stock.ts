@@ -314,7 +314,7 @@ export async function changeStock(ctx: Context, action: string, raw: unknown) {
     const { reservation } = release.parse(raw)
     const { rows } = await db.query(
       `UPDATE genx.units SET reservation=null,expires_at=null
-      WHERE company=$1 AND branch=$2 AND reservation=$3 RETURNING lot`,
+      WHERE company=$1 AND branch=$2 AND reservation=$3 AND NOT EXISTS (SELECT 1 FROM genx.orders WHERE company=$1 AND branch=$2 AND reservation=$3) RETURNING lot`,
       [...scope, reservation],
     )
     ensure(rows.length, 'UNKNOWN_RESERVATION', 404)

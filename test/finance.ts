@@ -201,6 +201,104 @@ export async function exerciseFinance(pool: Pool) {
     await api(inventory, path + 'order', 200, { version: 1 })
     await api(inventory, path + 'receipts', 201, { version: 2, receipt: { T1: 3 } })
     assert.equal((await api(clerk, 'tax-register')).inputTax, 930)
+    await api(lead, 'branches/HQ/opening', 201, {
+      sku: 'T1',
+      cost: 1000,
+      qty: 4,
+      place: 'shop',
+      reason: 'Invoice fixture',
+    })
+    const checkout = {
+      name: 'Test',
+      phone: '077 000 0011',
+      delivery: 'Pickup',
+      method: 'Pay on pickup',
+      lines: [{ id: 'T1', qty: 1, price: 4100 }],
+      expectedTotal: 4100,
+    }
+    const preview = await api(buyer, 'preview', 200, { lines: [{ id: 'T1', qty: 1 }] })
+    assert.equal(preview.grand, 4100)
+    assert.ok(!('cost' in preview.lines[0]))
+    await api(buyer, 'checkout', 409, { ...checkout, expectedTotal: 1 })
+    await api(buyer, 'branches/OTHER/orders', 403, checkout)
+    const order = await api(buyer, 'branches/HQ/orders', 201, checkout, 'pickup-order')
+    assert.equal((await api(buyer, 'checkout', 201, checkout, 'pickup-order')).id, order.id)
+    const ref = { id: order.id, version: 1 }
+    await api(buyer, 'ready', 403, ref)
+    await api(sales, 'invoice', 409, { ...ref, expectedTotal: 4100 })
+    await api(sales, 'ready', 200, ref)
+    await api(sales, 'cancel', 409, { ...ref, reason: 'Late' })
+    const issue = { id: order.id, version: 2, expectedTotal: 4100 }
+    await api(sales, 'invoice', 409, { ...issue, expectedTotal: 1 })
+    const replies = await Promise.all([1, 2].map(() => api(sales, 'invoice', [201, 409], issue)))
+    assert.deepEqual(replies.map((r) => r.http).sort(), [201, 409])
+    const issued = replies.find((r) => r.http === 201)
+    const document = (await api(buyer, 'invoices?id=' + issued.invoice)).document
+    assert.equal(document.balance, 4100)
+    assert.equal(document.branch, 'HQ')
+    assert.ok(document.lines[0].size)
+    const postings = await pool.query(
+      "SELECT debit,credit,amount FROM genx.entries WHERE source='Invoice' AND ref=$1",
+      [issued.invoice],
+    )
+    assert.equal(postings.rows.find((row) => row.credit === 'Sales').amount, '4100')
+    assert.ok(postings.rows.some((row) => row.debit === 'Cost of sales' && row.credit === 'Inventory'))
+    assert.equal(
+      (
+        await pool.query("SELECT count(*) AS n FROM genx.movements WHERE action='Sale' AND reference=$1", [
+          issued.invoice,
+        ])
+      ).rows[0].n,
+      '1',
+    )
+    assert.equal(document.lines[0].units.length, 1)
+    assert.ok(!('cost' in document.lines[0]))
+    await api(remote, 'invoices?id=' + issued.invoice, 404)
+    await assert.rejects(pool.query('DELETE FROM genx.invoices'), /append only/)
+    const quoted = await api(sales, 'quote', 201, { lines: [{ sku: 'T1', qty: 1 }], party })
+    const counter = { quote: quoted.id, method: 'On account' }
+    const saleOrder = await api(sales, 'order', 201, counter)
+    await api(sales, 'order', 409, counter)
+    await api(clerk, 'release', 409, { id: quoted.id, note: 'Invalid' })
+    await api(sales, 'cancel', 200, { id: saleOrder.id, version: 1, reason: 'Withdrawn' })
+    assert.equal((await api(clerk, 'credit?party=' + party)).used, 0)
+    const creditOrder = await api(buyer, 'checkout', 201, checkout)
+    await api(sales, 'ready', 200, { id: creditOrder.id, version: 1 })
+    const creditPath = 'branches/HQ/orders/' + creditOrder.id + '/pickup-credit'
+    const requestTerms = { version: 2, balance: 4100, reason: 'Fleet account' }
+    await api(sales, creditPath, 403, requestTerms)
+    await api(clerk, creditPath, 409, { ...requestTerms, balance: 4099 })
+    const termsResult = await api(clerk, creditPath, 200, requestTerms)
+    assert.equal(termsResult.originalMethod, checkout.method)
+    const posted = await api(clerk, 'invoice', 201, { id: creditOrder.id, version: 3, expectedTotal: 4100 })
+    assert.equal(posted.due, termsResult.dueDate)
+    assert.equal((await api(clerk, 'credit?party=' + party)).used, 4100)
+    const repeated = { ...checkout, lines: [...checkout.lines, ...checkout.lines], expectedTotal: 8200 }
+    const heldOrder = await api(buyer, 'checkout', 201, repeated)
+    assert.equal((await api(buyer, 'orders?id=' + heldOrder.id)).lines[0].qty, 2)
+    await pool.query(
+      "UPDATE genx.units SET expires_at=now()-interval '1 second' WHERE reservation=(SELECT reservation FROM genx.orders WHERE id=$1)",
+      [heldOrder.id],
+    )
+    await api(sales, 'ready', 409, { id: heldOrder.id, version: 1 })
+    await api(sales, 'cancel', 200, { id: heldOrder.id, version: 1, reason: 'Expired' })
+    await api(lead, 'policy', 200, { version: 4, rules: [], marginBps: 9900 })
+    const pending = await api(buyer, 'checkout', 201, checkout)
+    assert.equal(pending.status, 'pending_review')
+    const reviewOrder = { id: pending.id, version: 1 }
+    await api(sales, 'ready', 409, reviewOrder)
+    const request = await pool.query(
+      'SELECT e.approval,(SELECT count(*) FROM genx.units WHERE reservation=o.reservation) AS held FROM genx.orders o JOIN genx.estimates e ON o.estimate=e.id WHERE o.id=$1',
+      [pending.id],
+    )
+    assert.equal(request.rows[0].held, '0')
+    await api(lead, 'approvals/review', 200, {
+      id: request.rows[0].approval,
+      decision: 'Approved',
+      note: 'Clearance',
+    })
+    await api(sales, 'ready', 200, reviewOrder)
+    await api(sales, 'cancel', 200, { id: pending.id, version: 2, reason: 'Cancelled' })
     const result = await api(clerk, 'trial')
     assert.equal(result.debit, result.credit)
     await assert.rejects(pool.query('DELETE FROM genx.entries'), /append only/)

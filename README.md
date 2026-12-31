@@ -200,3 +200,7 @@ The end-to-end test in test/inventory.ts uses PostgreSQL and authenticated HTTP 
 ## Pricing and accounting
 
 Apply migration 6 with `npm run migrate -- up` before serving requests. It backfills previous stock movements, receipts and completed purchases. Review branch settings before activating a tax policy. See [pricing and accounting](contracts/pricing-accounting.md) for API examples and upgrade behaviour. Rolling back v6 removes finance records and purchase tax snapshots.
+
+## Sales and invoicing
+
+Apply migration 7 before starting the backend. [Sales and invoicing](contracts/sales-invoicing.md) describes customer checkout, counter orders, credit approval, cancellation and invoice posting. Invoice issue records an outstanding receivable. Payment collection follows separately.
