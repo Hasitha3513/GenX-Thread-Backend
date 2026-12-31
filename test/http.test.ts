@@ -43,3 +43,18 @@ test('health status, error privacy, request correlation and routing', async (t) 
   assert.equal(JSON.parse(logs[1]!).requestId, body.requestId)
   assert.doesNotMatch(JSON.stringify([logs, body]), /secret/)
 })
+
+test('Google sign-in accepts only correctly signed, unexpired ID tokens for this client', async () => {
+  const { generateKeyPair, SignJWT } = await import('jose')
+  const { googleVerifier } = await import('../src/google.ts')
+  const { privateKey, publicKey } = await generateKeyPair('RS256')
+  const verify = googleVerifier('expected', async () => publicKey)
+  const issue = (aud: string, exp: string, issuer = 'https://accounts.google.com') =>
+    new SignJWT({ sub: 'customer-id' }).setProtectedHeader({ alg: 'RS256' }).setIssuer(issuer)
+      .setAudience(aud).setIssuedAt().setExpirationTime(exp).sign(privateKey)
+  assert.equal(await verify(await issue('expected', '5m')), 'customer-id')
+  await assert.rejects(verify(await issue('other', '5m')))
+  await assert.rejects(verify(await issue('expected', '-1m')))
+  await assert.rejects(verify(await issue('expected', '5m', 'https://example.org')))
+  await assert.rejects(verify('invalid'))
+})

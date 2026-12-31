@@ -1,9 +1,23 @@
+import { paymentMigration } from './payments.ts'
+import { salesMigration } from './sales.ts'
+import { financeMigration } from './finance-schema.ts'
+import { inventoryMigration } from './inventory-schema.ts'
+import { catalogueMigration } from './catalogue-schema.ts'
+import { accessMigration } from './access-schema.ts'
+import { identityMigration } from './identity-schema.ts'
 import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
 
 // Add new versions in order. Never edit the SQL of an applied version.
 const migrations = [
   { version: 1, up: 'CREATE SCHEMA genx', down: 'DROP SCHEMA genx' },
+  identityMigration,
+  accessMigration,
+  catalogueMigration,
+  inventoryMigration,
+  financeMigration,
+  salesMigration,
+  paymentMigration,
 ]
 
 function checksum(sql: string) {
