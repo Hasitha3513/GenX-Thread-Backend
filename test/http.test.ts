@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { once } from 'node:events'
+import { loadConfig } from '../src/config.ts'
+import { createApp } from '../src/http.ts'
+
+test('rejects invalid configuration without disclosing credentials', () => {
+  const env = { DATABASE_URL: 'postgresql://localhost/genx' }
+  assert.equal(loadConfig(env).port, 3000)
+  for (const patch of [{ PORT: '0' }, { PORT: '65536' }, { PORT: '3e2' }, { NODE_ENV: 'dev' }, { HOST: '' }])
+    assert.throws(() => loadConfig({ ...env, ...patch }))
+  for (const DATABASE_URL of [undefined, 'postgres://localhost', 'https://user:secret@host/db', 'invalid-secret']) {
+    assert.throws(() => loadConfig({ DATABASE_URL }), { message: 'Invalid database URL' })
+  }
+})
+
+test('health status, error privacy, request correlation and routing', async (t) => {
+  const logs: string[] = []
+  let calls = 0
+  const server = createApp(async () => {
+    if (++calls === 1) throw new Error('secret database error')
+  }, line => logs.push(line))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const address = server.address()
+  assert.ok(address && typeof address === 'object')
+  const base = 'http://127.0.0.1:' + address.port
+  const live = await fetch(base + '/health/live?private=secret', { headers: { Authorization: 'Bearer secret' } })
+  assert.equal(live.status, 200)
+  assert.equal(calls, 0)
+  const ready = await fetch(base + '/health/ready')
+  assert.equal(ready.status, 503)
+  const body = await ready.json()
+  assert.equal(body.code, 'NOT_READY')
+  assert.equal(body.requestId, ready.headers.get('x-request-id'))
+  assert.notEqual(body.requestId, live.headers.get('x-request-id'))
+  assert.equal((await fetch(base + '/health/ready')).status, 200)
+  assert.equal((await fetch(base + '/secret')).status, 404)
+  assert.equal((await fetch(base + '/health/live', { method: 'POST' })).status, 405)
+  assert.equal(calls, 2)
+  assert.equal(logs.length, 5)
+  assert.equal(JSON.parse(logs[1]!).requestId, body.requestId)
+  assert.doesNotMatch(JSON.stringify([logs, body]), /secret/)
+})

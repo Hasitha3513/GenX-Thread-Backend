@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { databaseUrl } from '../src/config.ts'
+import { createPool } from '../src/database.ts'
+import { checkDatabase, migrate } from '../src/migrations.ts'
+
+test('isolated PostgreSQL bootstrap, concurrent replay, transactional failure and rollback', async (t) => {
+  const url = databaseUrl(process.env.TEST_DATABASE_URL)
+  assert.equal(new URL(url).pathname, '/genx_test', 'Use a dedicated genx_test database')
+  const pool = createPool(url)
+  t.after(async () => pool.end())
+  const { rows } = await pool.query(`SELECT current_database() AS db, to_regnamespace('genx') AS schema,
+    to_regclass('public.genx_migrations') AS ledger`)
+  assert.deepEqual(rows[0], { db: 'genx_test', schema: null, ledger: null }, 'Use a fresh test database')
+  await assert.rejects(checkDatabase(pool))
+  await pool.query('CREATE SCHEMA genx')
+  await assert.rejects(migrate(pool, 'up'), { code: '42P06' })
+  const rolledBack = await pool.query("SELECT to_regclass('public.genx_migrations') AS ledger")
+  assert.equal(rolledBack.rows[0].ledger, null)
+  await pool.query('DROP SCHEMA genx')
+  await Promise.all([migrate(pool, 'up'), migrate(pool, 'up')])
+  await checkDatabase(pool)
+  const applied = await pool.query('SELECT version FROM public.genx_migrations')
+  assert.deepEqual(applied.rows, [{ version: 1 }])
+  await migrate(pool, 'down')
+  await assert.rejects(checkDatabase(pool))
+  await migrate(pool, 'up')
+  await checkDatabase(pool)
+  await migrate(pool, 'down')
+  await pool.query('DROP TABLE public.genx_migrations')
+})
