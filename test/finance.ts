@@ -299,7 +299,110 @@ export async function exerciseFinance(pool: Pool) {
     })
     await api(sales, 'ready', 200, reviewOrder)
     await api(sales, 'cancel', 200, { id: pending.id, version: 2, reason: 'Cancelled' })
+    const receipt = { invoice: posted.invoice, amount: 1500, expectedAvailable: 4100, method: 'Cash' }
+    await api(buyer, 'receipt', 403, receipt)
+    await api(remote, 'receipt', 409, receipt)
+    const payments = await Promise.all([1, 2].map(() => api(sales, 'receipt', [200, 409], receipt)))
+    assert.deepEqual(payments.map((p) => p.http).sort(), [200, 409])
+    assert.equal((await api(clerk, 'credit?party=' + party)).used, 2600)
+    const cheque = {
+      ...receipt,
+      method: 'Cheque',
+      amount: 2600,
+      expectedAvailable: 2600,
+      reference: 'CH-510',
+    }
+    const pendingCheque = await api(clerk, 'receipt', 200, cheque, 'cheque1')
+    assert.equal((await api(clerk, 'receipt', 200, cheque, 'cheque1')).id, pendingCheque.id)
+    assert.equal(pendingCheque.balance, 2600)
+    assert.equal(pendingCheque.available, 0)
+    assert.equal((await api(clerk, 'credit?party=' + party)).available, 0)
+    await api(clerk, 'receipt', 409, { ...cheque, amount: 2500 }, 'cheque1')
+    await api(buyer, 'balances?party=' + lead.id, 403)
+    await api(buyer, 'statement', 403)
+    await api(sales, 'receipt', 403, cheque)
+    await api(sales, 'receipt', 409, { ...receipt, expectedAvailable: 2600 })
+    const clear = { id: pendingCheque.id, version: 1, decision: 'Clear', note: 'Bank confirmed' }
+    await api(clerk, 'settle', 403, clear)
+    assert.equal((await api(lead, 'settle', 200, clear)).balance, 0)
+    await api(lead, 'settle', 409, clear)
+    assert.equal((await api(clerk, 'credit?party=' + party)).used, 0)
+    assert.equal((await api(buyer, 'invoices?id=' + posted.invoice)).balance, 0)
+    await api(lead, 'settle', 200, { ...clear, version: 2, decision: 'Reverse', note: 'Bank correction' })
+    assert.equal((await api(clerk, 'credit?party=' + party)).used, 2600)
+    const transfer = { ...cheque, method: 'Bank transfer', reference: 'TX-12' }
+    await api(clerk, 'receipt', 200, transfer)
+    await api(clerk, 'receipt', 409, { ...transfer, invoice: issued.invoice, expectedAvailable: 4100 })
+    assert.equal((await api(buyer, 'balances?invoice=' + posted.invoice)).items[0].balance, 0)
+    assert.equal((await api(remote, 'payments?invoice=' + posted.invoice)).items.length, 0)
+    assert.equal((await api(buyer, 'payments?invoice=' + posted.invoice)).items.length, 3)
+    const returned = await api(clerk, 'receipt', 200, {
+      ...cheque,
+      invoice: issued.invoice,
+      expectedAvailable: 4100,
+      reference: 'CH-512',
+    })
+    await api(lead, 'settle', 200, { ...clear, id: returned.id, decision: 'Return' })
+    assert.equal((await api(buyer, 'invoices?id=' + issued.invoice)).available, 4100)
+    const cash = await api(clerk, 'cash')
+    assert.equal(cash.expected, 1500)
+    await api(clerk, 'closeCash', 409, { day: cash.day, counted: 1499 })
+    await api(clerk, 'closeCash', 200, { day: cash.day, counted: 1500 })
+    await api(sales, 'receipt', 409, { ...receipt, invoice: issued.invoice })
+    await assert.rejects(pool.query('DELETE FROM genx.payment_events'), /append only/)
+    const supplierBalance = await api(clerk, 'payables?purchase=' + po.id)
+    assert.equal(supplierBalance.items[0].balance, 358)
+    const supplierPayment = {
+      purchase: po.id,
+      expectedAvailable: 358,
+      amount: 358,
+      method: 'Bank transfer',
+      reference: 'PO-BT101',
+    }
+    await api(sales, 'payout', 403, supplierPayment)
+    const paidSupplier = await api(clerk, 'payout', 200, supplierPayment)
+    assert.equal(paidSupplier.balance, 0)
+    await api(clerk, 'payout', 409, { ...supplierPayment, reference: 'PO-BT102' })
+    await api(lead, 'settle', 200, {
+      id: paidSupplier.id,
+      version: 1,
+      decision: 'Reverse',
+      note: 'Correction',
+    })
+    assert.equal((await api(clerk, 'payables?purchase=' + po.id)).items[0].balance, 358)
+    const journey = 'paymentHistory?id=' + pendingCheque.id
+    await api(buyer, journey, 403)
+    await api(remote, journey, 404)
+    const history = await api(clerk, journey)
+    assert.deepEqual(
+      history.items.map((e: { state: string }) => e.state),
+      ['Pending', 'Cleared', 'Reversed'],
+    )
+    assert.equal((await api(clerk, 'payments?purchase=' + po.id)).items.length, 1)
+    await api(buyer, 'payments?purchase=' + po.id, 400)
+    const daily = await api(clerk, 'statement')
+    assert.equal(
+      daily.items.find((row: { method: string; state: string }) => row.method === 'Cash').receipts,
+      '1500',
+    )
+    assert.equal(
+      daily.items.find(
+        (row: { method: string; state: string }) => row.method === 'Cheque' && row.state === 'Returned',
+      ).count,
+      1,
+    )
+    const paymentRows = await api(clerk, 'payments')
+    assert.ok(paymentRows.items.some((item: { purchase: string | null }) => item.purchase === po.id))
+    assert.ok(
+      (await api(buyer, 'payments')).items.every(
+        (item: { reference: string | null; purchase: string | null }) => !item.reference && !item.purchase,
+      ),
+    )
     const result = await api(clerk, 'trial')
+    const net = await pool.query(
+      "SELECT sum(CASE WHEN debit='Receivables' THEN amount WHEN credit='Receivables' THEN -amount ELSE 0 END)::text AS due FROM genx.entries WHERE company='INV' AND branch='HQ'",
+    )
+    assert.equal(net.rows[0].due, '4100')
     assert.equal(result.debit, result.credit)
     await assert.rejects(pool.query('DELETE FROM genx.entries'), /append only/)
   } finally {

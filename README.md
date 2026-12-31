@@ -204,3 +204,7 @@ Apply migration 6 with `npm run migrate -- up` before serving requests. It backf
 ## Sales and invoicing
 
 Apply migration 7 before starting the backend. [Sales and invoicing](contracts/sales-invoicing.md) describes customer checkout, counter orders, credit approval, cancellation and invoice posting. Invoice issue records an outstanding receivable. Payment collection follows separately.
+
+## Payments and settlement
+
+Apply migration 8 before starting the service. The [payments contract](contracts/payments-settlement.md) covers receipts, supplier payouts, independent cheque decisions, correcting entries, balances and daily reconciliation. Read the current balance alongside the original invoice snapshot.

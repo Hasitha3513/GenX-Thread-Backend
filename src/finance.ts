@@ -1,3 +1,4 @@
+import { paymentInputs, pay, paymentReport } from './payments.ts'
 import type { IncomingMessage } from 'node:http'
 import { orderPath, salesInputs, sell, documents } from './sales.ts'
 import { z } from 'zod'
@@ -6,8 +7,12 @@ import { ensure, type Context } from './stock.ts'
 import { availableCredit, commercial, commercialInputs } from './quotes.ts'
 import { bookInputs, books, changeBooks, manualAccounts, settings } from './books.ts'
 
-const writes = { ...commercialInputs, ...bookInputs, ...salesInputs }
+const writes = { ...commercialInputs, ...bookInputs, ...salesInputs, ...paymentInputs }
 const grants: Record<keyof typeof writes, string> = {
+  payout: 'settlePayment',
+  receipt: 'receivePayment',
+  settle: 'settlePayment',
+  closeCash: 'settlePayment',
   pickupCredit: 'setCredit',
   preview: 'checkout',
   checkout: 'checkout',
@@ -27,6 +32,12 @@ const grants: Record<keyof typeof writes, string> = {
   release: 'setCredit',
 }
 const reads = new Map([
+  ['paymentHistory', 'financeRead'],
+  ['statement', 'financeRead'],
+  ['payables', 'financeRead'],
+  ['payments', 'viewPayments'],
+  ['balances', 'viewPayments'],
+  ['cash', 'financeRead'],
   ['orders', 'viewSales'],
   ['invoices', 'viewSales'],
   ['settings', 'financeRead'],
@@ -66,6 +77,8 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
   const { db, scope, actor, role } = ctx
   const { name, query, write } = req
   if (!write) {
+    if (['payments', 'balances', 'cash', 'payables', 'statement', 'paymentHistory'].includes(name))
+      return paymentReport(ctx, name, query)
     if (name === 'orders' || name === 'invoices') return documents(ctx, name, query)
     if (name === 'settings') {
       ensure(!query.size, 'INVALID_QUERY', 400)
@@ -127,19 +140,23 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
     return previous.rows[0].response
   }
   const policy = await settings(ctx)
-  const result = Object.hasOwn(salesInputs, name)
-    ? await sell(ctx, name, data, policy)
-    : Object.hasOwn(bookInputs, name)
-      ? await changeBooks(ctx, name, data, policy)
-      : await commercial(ctx, name, data, policy)
+  const result = Object.hasOwn(paymentInputs, name)
+    ? await pay(ctx, name, data, policy)
+    : Object.hasOwn(salesInputs, name)
+      ? await sell(ctx, name, data, policy)
+      : Object.hasOwn(bookInputs, name)
+        ? await changeBooks(ctx, name, data, policy)
+        : await commercial(ctx, name, data, policy)
   await audit(
     'finance_' + name,
     result.id,
-    name === 'checkout'
-      ? { total: result.total }
-      : name === 'quote'
-        ? { total: result.grand, approval: result.approval }
-        : data,
+    Object.hasOwn(paymentInputs, name)
+      ? { method: result.method, amount: result.amount, version: result.version }
+      : name === 'checkout'
+        ? { total: result.total }
+        : name === 'quote'
+          ? { total: result.grand, approval: result.approval }
+          : data,
   )
   await db.query(
     `INSERT INTO genx.finance_commands(company,branch,actor,key,command,response)

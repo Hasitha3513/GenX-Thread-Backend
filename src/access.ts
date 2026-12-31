@@ -19,13 +19,13 @@ export function allowedNow(policy: Window, date: string, clock: string) {
   return policy.days.includes(weekday)
 }
 
-export const actions = ['viewSales','issueInvoice','manageAccess', 'setLimits', 'Expense', 'Purchase', 'Margin', 'Discount', 'review', 'audit', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock', 'controlStock', 'matchBill','financeRead','quotePrice','creditRead','makeJournal','checkJournal','setPricing','setCredit','lockBooks','holdCredit']
+export const actions = ['viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','manageAccess', 'setLimits', 'Expense', 'Purchase', 'Margin', 'Discount', 'review', 'audit', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock', 'controlStock', 'matchBill','financeRead','quotePrice','creditRead','makeJournal','checkJournal','setPricing','setCredit','lockBooks','holdCredit']
 const grants = new Map([
   ['Manager', actions],
-  ['Customer',['checkout','viewSales']],
-  ['Accounts', ['viewSales','issueInvoice','financeRead','quotePrice','creditRead','makeJournal','setCredit','Expense', 'review', 'purchaseRead', 'matchBill']],
+  ['Customer',['viewPayments','checkout','viewSales']],
+  ['Accounts', ['viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','financeRead','quotePrice','creditRead','makeJournal','setCredit','Expense', 'review', 'purchaseRead', 'matchBill']],
   ['Inventory', ['Purchase', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock']],
-  ['Sales', ['viewSales','issueInvoice','quotePrice','creditRead','holdCredit','Margin', 'Discount', 'catalogueRead', 'checkAvailability']],
+  ['Sales', ['receivePayment','viewSales','issueInvoice','quotePrice','creditRead','holdCredit','Margin', 'Discount', 'catalogueRead', 'checkAvailability']],
 ])
 
 export function permissions(role: string, denied: string[], readOnly: boolean) {

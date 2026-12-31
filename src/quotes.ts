@@ -68,11 +68,14 @@ export async function availableCredit(ctx: Context, id: string) {
     WHERE c.company=$1 AND c.branch=$2 AND c.party=$3 GROUP BY c.company,c.branch,c.party`,
     [...ctx.scope, id, ctx.day],
   )
+  const pending=await ctx.db.query(`SELECT EXISTS(SELECT 1 FROM genx.balances WHERE company=$1 AND branch=$2 AND party=$3 AND pending>0) AS blocked`,[...ctx.scope,id])
+  const uncleared=pending.rows[0].blocked
   const terms = rows[0] ?? { enabled: false, limit: 0, days: 30, version: 0, used: 0, overdue: false }
   return {
     party: id,
     ...terms,
-    available: terms.enabled && !terms.overdue ? Math.max(0, terms.limit - terms.used) : 0,
+    uncleared,
+    available: terms.enabled && !terms.overdue && !uncleared ? Math.max(0, terms.limit - terms.used) : 0,
   }
 }
 
