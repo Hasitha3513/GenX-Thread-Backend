@@ -37,3 +37,35 @@ python3 -B -m unittest discover -s contracts
 ```
 
 The Python checks require PyYAML and jsonschema. CI runs these checks for main pushes and pull requests. The frontend source comparison in contracts/inventory.py requires a separate frontend checkout.
+
+## Company and branch authentication
+
+Apply migrations through version 2 before starting. For a new company, run `npm run provision < private-company.json` after building. Supply a private document via standard input from outside the checkout. Replace the password placeholder with a unique operator-generated password of 12–256 characters. Provisioning creates all records in a single transaction and rejects duplicate companies. Store credentials separately and remove the temporary input after use.
+
+```json
+{
+  "company": "HMTP",
+  "name": "Sample company",
+  "branches": [{"id":"HQ","name":"Head office"},{"id":"B1","name":"Depot"}],
+  "accounts": [
+    {"username":"staff-one","password":"<replace before use>","role":"Sales","name":"Sales desk","branches":["HQ","B1"]}
+  ]
+}
+```
+
+Use lowercase local usernames. The login form accepts staff-one.HMTP and resolves the suffix case-insensitively. The bare customer login uses STORE_COMPANY (default HMTP). A named customer can use a distinct account with a company suffix. Assign each identity at least one branch. The session selects HQ when available, otherwise the first active permitted ID in ascending order.
+
+| Method and path | Input | Success |
+| --- | --- | --- |
+| POST /api/v1/auth/login | username, password | 201 token, expiresAt, branch |
+| POST /api/v1/auth/google | idToken | 201 token, expiresAt, branch |
+| GET /api/v1/me | Bearer token | 200 user with id, name, company, role and branch |
+| GET /api/v1/me/branches | Bearer token | 200 items and current branch |
+| PUT /api/v1/me/branch | Bearer token and branch | 200 selected branch for this session |
+| POST /api/v1/auth/logout | Bearer token | 200 signedOut |
+
+Send JSON for login and branch selection. Use the Authorization header with Bearer and the opaque token for session calls. Keep tokens in memory and use HTTPS for remote access. Sessions expire after eight hours. Logout revokes the current token. Disabling a company, branch or user revokes affected sessions. Removing a branch membership revokes sessions scoped to that membership. Clear private client caches when switching branches or signing out.
+
+Set GOOGLE_CLIENT_ID to the Google web client identifier to enable the optional customer route. The operator must associate googleSub with a Customer account in the configured store using verified provider identity data. For a Google-only customer omit username and password. The live client must send a Google ID token in idToken. The existing frontend demo uses a userinfo access token and needs a separate live sign-in integration.
+
+The server returns code and requestId for errors. Invalid credentials and expired sessions return 401. Unavailable branch choices return 403. Login throttling uses 20 attempts per minute per socket peer per process. Account for the shared peer address behind a reverse proxy. The v2 down migration drops all identity tables and sessions. Use only on disposable data or after a verified backup.

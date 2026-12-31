@@ -1,9 +1,11 @@
+import { identityMigration } from './identity-schema.ts'
 import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
 
 // Add new versions in order. Never edit the SQL of an applied version.
 const migrations = [
   { version: 1, up: 'CREATE SCHEMA genx', down: 'DROP SCHEMA genx' },
+  identityMigration,
 ]
 
 function checksum(sql: string) {

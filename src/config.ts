@@ -19,5 +19,10 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
   if (!/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535) throw new Error('Invalid PORT')
   const host = env.HOST ?? '127.0.0.1'
   if (!host.trim() || /[\s/]/.test(host)) throw new Error('Invalid HOST')
-  return { host, port: Number(port), url: databaseUrl(env.DATABASE_URL) }
+  const store = (env.STORE_COMPANY ?? 'HMTP').trim().toUpperCase()
+  if (!/^[A-Z][A-Z0-9_-]{1,31}$/.test(store)) throw new Error('Invalid STORE_COMPANY')
+  const clientId = env.GOOGLE_CLIENT_ID?.trim()
+  if (clientId && !/^[A-Za-z0-9_-]+[.]apps[.]googleusercontent[.]com$/.test(clientId))
+    throw new Error('Invalid GOOGLE_CLIENT_ID')
+  return { host, port: Number(port), url: databaseUrl(env.DATABASE_URL), store, clientId }
 }

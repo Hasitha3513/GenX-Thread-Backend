@@ -1,3 +1,4 @@
+import { googleVerifier } from './google.ts'
 import { loadConfig } from './config.ts'
 import { checkDatabase } from './migrations.ts'
 import { createPool } from './database.ts'
@@ -6,7 +7,11 @@ import { createApp } from './http.ts'
 function start() {
   const config = loadConfig(process.env)
   const pool = createPool(config.url)
-  const server = createApp(() => checkDatabase(pool))
+  const server = createApp(() => checkDatabase(pool), console.log, {
+    pool,
+    store: config.store,
+    verifyGoogle: config.clientId ? googleVerifier(config.clientId) : undefined,
+  })
   server.on('error', () => {
     console.error(JSON.stringify({ event: 'server_error' }))
     process.exitCode = 1
