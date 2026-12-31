@@ -1,3 +1,4 @@
+import { finance, financeInput, financeRoutes } from './finance.ts'
 import { inventoryRoutes, inventoryInput, inventoryAction, inventory } from './inventory.ts'
 import { management, changeCatalogue, readGroups, readTyres, type Scope } from './catalogue.ts'
 import type { Pool, PoolClient } from 'pg'
@@ -7,6 +8,7 @@ import { readJson, RequestError } from './request.ts'
 
 export const accessRoutes = new Map([
   ...inventoryRoutes,
+  ...financeRoutes,
   ...Object.entries(management).map(([path, spec]) => [path, spec.method] as const),
   ['/api/v1/me/access', 'GET'],
   ['/api/v1/access/members', 'GET'],
@@ -75,10 +77,11 @@ async function activeSession(db: PoolClient, key: Buffer) {
 
 export async function handleAccess(pool: Pool, key: Buffer, path: string, req: IncomingMessage, reply: Reply) {
   const route = path.split('/').at(-1)!
+  const financial = financeRoutes.has(path) ? await financeInput(route,req) : null
   const command = inventoryRoutes.has(path) ? await inventoryInput(req) : null
   const options = management[path as keyof typeof management]
   const allowedFields = options?.fields ?? fields[route]
-  const input = allowedFields?.length ? await readJson(req, allowedFields) : {}
+  const input = !financial && allowedFields?.length ? await readJson(req, allowedFields) : {}
   const db = await pool.connect()
   try {
     await db.query('BEGIN')
@@ -102,6 +105,14 @@ export async function handleAccess(pool: Pool, key: Buffer, path: string, req: I
     if (!user.employed || (user.site && user.site !== user.assigned_site) ||
         (user.department && user.department !== user.assigned_department) ||
         !allowedNow(user, user.day, user.clock)) return await deny()
+    if (financial) {
+      if (!permitted.includes(financial.grant)) return await deny()
+      if (financial.name==='review' && !permitted.includes('review')) return await deny()
+      if (financial.name==='quote' && financial.write && 'discount' in financial.write.data &&
+        financial.write.data.discount && !permitted.includes('Discount')) return await deny()
+      const body=await finance({ db,scope,actor:user.id,role:user.role,day:user.day,limit:limits.purchase },financial,audit)
+      return await finish(financial.write && ['journal','quote','hold'].includes(financial.name) ? 201 : 200,body)
+    }
     if (command) {
       const action = inventoryAction(command.name, !!command.key)
       if (command.name === 'close' && !permitted.includes('Purchase')) return await deny()
@@ -192,7 +203,7 @@ export async function handleAccess(pool: Pool, key: Buffer, path: string, req: I
       const { reference, reason, amount, department } = input
       requireInput(typeof reason === 'string' && reasons.has(reason) &&
         typeof reference === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(reference) &&
-        !/^PO-[a-f0-9-]{36}$/i.test(reference) && integer(amount) && amount > 0)
+        !/^(PO|QT)-[a-f0-9-]{36}$/i.test(reference) && integer(amount) && amount > 0)
       if (!permitted.includes(reason)) return await deny()
       if (reason === 'Expense') {
         requireInput(typeof department === 'string' && categories.includes(department))
@@ -224,7 +235,7 @@ export async function handleAccess(pool: Pool, key: Buffer, path: string, req: I
     return await finish(200, { id, status: decision })
   } catch (error) {
     await db.query('ROLLBACK')
-    if (command && error && typeof error === 'object' && 'code' in error && error.code === '23505')
+    if ((command || financial) && error && typeof error === 'object' && 'code' in error && error.code === '23505')
       throw new RequestError(409,'DUPLICATE_RECORD')
     throw error
   } finally {

@@ -1,3 +1,5 @@
+import { settings } from './books.ts'
+import { bill as calculateBill, lineShare } from './pricing.ts'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { identifier } from './tyres.ts'
@@ -27,7 +29,7 @@ const supplier = z.strictObject({
   address: text.or(z.literal('')).default(''),
   active: z.boolean().default(true),
 })
-const line = z.strictObject({ sku: identifier, qty, price, taxBps: z.int().min(0).max(10000).default(0) })
+const line = z.strictObject({ sku: identifier, qty, price, taxBps: z.int().min(0).max(10000).optional() })
 const draft = z.strictObject({ supplier: uuid, lines: z.array(line).min(1).max(40) })
 const transition = z.strictObject({ version })
 const receipt = z.strictObject({
@@ -114,19 +116,27 @@ async function newOrder(ctx: Context, raw: unknown) {
   )
   ensure(party.rowCount, 'UNKNOWN_SUPPLIER', 404)
   for (const item of data.lines) await skuProfile(ctx, item.sku)
-  const lines = data.lines.map((item) => ({
-    ...item,
-    received: 0,
-    tax: share(item.qty * item.price, item.taxBps, 10000),
-  }))
-  const tax = lines.reduce((sum, item) => sum + item.tax, 0)
-  const total = lines.reduce((sum, item) => sum + item.qty * item.price, tax)
+  const policy = await settings(ctx)
+  const basis = data.lines.reduce((sum,item)=>sum+item.qty*item.price,0)
+  const snapshot=calculateBill(basis, policy.rules, ctx.day, true)
+  // Old branches retain their separately agreed supplier rates until a policy is saved.
+  const lines=data.lines.map(item=>{
+    const net=item.qty*item.price
+    const tax=policy.version===0 ? share(net,item.taxBps??0,10000) :
+      snapshot.charges.reduce((sum,c)=>sum+lineShare(data.lines,item.sku,c.amount,0,item.qty),0)
+    if (policy.version>0 && item.taxBps!==undefined)
+      ensure(share(net,item.taxBps,10000)===tax,'TAX_CHANGED')
+    return {...item,received:0,tax,taxBps:item.taxBps??0}
+  })
+  const tax=lines.reduce((sum,line)=>sum+line.tax,0)
+  const total=basis+tax
+  const fiscal=policy.version ? {...snapshot,version:policy.version,day:ctx.day} : null
   const result = await ctx.db.query(
-    `INSERT INTO genx.purchases(company,branch,supplier,author,lines,total,tax,status)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,'Draft') RETURNING id,status,version`,
-    [...ctx.scope, data.supplier, ctx.actor, JSON.stringify(lines), total, tax],
+    `INSERT INTO genx.purchases(company,branch,supplier,author,lines,total,tax,status,fiscal)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,'Draft',$8) RETURNING id,status,version`,
+    [...ctx.scope, data.supplier, ctx.actor, JSON.stringify(lines), total, tax, fiscal],
   )
-  return { ...result.rows[0], total, tax, lines }
+  return { ...result.rows[0], total, tax, lines, fiscal }
 }
 
 async function submit(ctx: Context, po: PO) {
@@ -170,6 +180,10 @@ async function advance(ctx: Context, po: PO, status: string) {
     WHERE company=$1 AND branch=$2 AND id=$3`,
     [...ctx.scope, po.id, JSON.stringify(po.lines), status],
   )
+  if(status==='Received'){
+    await ctx.db.query('SELECT genx.post_purchase(p,$4::date,$5::uuid) FROM genx.purchases p WHERE company=$1 AND branch=$2 AND id=$3',
+      [...ctx.scope,po.id,ctx.day,ctx.actor])
+  }
   return { id: po.id, total: po.total, version: po.version + 1, status }
 }
 

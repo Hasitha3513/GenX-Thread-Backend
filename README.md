@@ -196,3 +196,7 @@ A vehicle match needs an inclusive model-year range, supporting evidence and a v
 Run `npm run build` and `npm run migrate -- up` before starting the v5 backend. Provision the branch, publish the tyre catalogue, then use [the purchasing API](contracts/purchasing.md). Apply migrations before serving traffic. Version 5 down removes supplier, purchase and stock history. Use a disposable database for rollback tests. Existing catalogue entries keep their manual availability until their first inventory lot. Tracked SKUs show free stock after active reservations, in-transit dispatches and quality holds. The SKU specification is locked after its first lot.
 
 The end-to-end test in test/inventory.ts uses PostgreSQL and authenticated HTTP requests. It includes an independent purchase approval, a second attempt at the same receipt, split landed costs, discrepancy correction, a short branch delivery and simultaneous requests for the final unit. It compares every physical lot total with the movement history.
+
+## Pricing and accounting
+
+Apply migration 6 with `npm run migrate -- up` before serving requests. It backfills previous stock movements, receipts and completed purchases. Review branch settings before activating a tax policy. See [pricing and accounting](contracts/pricing-accounting.md) for API examples and upgrade behaviour. Rolling back v6 removes finance records and purchase tax snapshots.

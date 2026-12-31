@@ -1,3 +1,4 @@
+import { exerciseFinance } from './finance.ts'
 import { exerciseInventory } from './inventory.ts'
 import { exerciseCatalogue } from './catalogue.ts'
 import { exerciseAccess } from './access.ts'
@@ -25,7 +26,7 @@ test('isolated PostgreSQL bootstrap, concurrent replay, transactional failure an
   await Promise.all([migrate(pool, 'up'), migrate(pool, 'up')])
   await checkDatabase(pool)
   const applied = await pool.query('SELECT version FROM public.genx_migrations ORDER BY version')
-  assert.deepEqual(applied.rows, [{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }])
+  assert.deepEqual(applied.rows, [{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }])
   await t.test('company, branch and authentication HTTP journeys', () => exerciseAuth(pool))
   await t.test('branch policy, independent review and audit', () => exerciseAccess(pool))
   await migrate(pool, 'down')
@@ -33,7 +34,17 @@ test('isolated PostgreSQL bootstrap, concurrent replay, transactional failure an
   await migrate(pool, 'up')
   await t.test('catalogue publication, branch isolation and verified fitment', () => exerciseCatalogue(pool))
   await t.test('inventory, purchasing and partial transfers', () => exerciseInventory(pool))
+  const postings = async () => (await pool.query(
+    'SELECT company,branch,source,ref,debit,credit,amount FROM genx.entries ORDER BY 1,2,3,4,5,6,7'
+  )).rows
+  const before = await postings()
+  assert.ok(before.length)
+  await migrate(pool, 'down')
+  await migrate(pool, 'up')
+  assert.deepEqual(await postings(), before)
+  await t.test('pricing, credit and ledger HTTP journeys', () => exerciseFinance(pool))
   await checkDatabase(pool)
+  await migrate(pool, 'down')
   await migrate(pool, 'down')
   await migrate(pool, 'down')
   await migrate(pool, 'down')

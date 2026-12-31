@@ -79,7 +79,7 @@ const queries: Record<string, string> = {
     WHERE company=$1 AND branch=$2 ORDER BY created_at DESC,id`,
   suppliers:
     'SELECT id,name,phone,email,address,active,version FROM genx.suppliers WHERE company=$1 AND branch=$2 ORDER BY name,id',
-  purchases: `SELECT p.id,p.supplier,p.author,p.lines,p.original,p.close_note,p.total::float8 AS total,p.tax::float8 AS tax,
+  purchases: `SELECT p.id,p.supplier,p.author,p.lines,p.fiscal,p.original,p.close_note,p.total::float8 AS total,p.tax::float8 AS tax,
     p.status,p.version,p.created_at,a.id AS approval,a.status AS review_status FROM genx.purchases p
     LEFT JOIN genx.approvals a ON a.company=p.company AND a.branch=p.branch AND a.reason='Purchase'
       AND a.reference='PO-' || p.id::text

@@ -62,6 +62,14 @@ export async function publicCatalogue(pool: Pool, store: string, branch: string,
     const visible = new Set(groups.filter(g => tree.get(g.id)?.every(x => x.visible)).map(g => g.id))
     const shop = section === 'storefront'
     const products = await readTyres(db, scope, true, !shop && resource === 'products' ? key : undefined, shop ? key : undefined)
+    const offers = await db.query(`SELECT sku,min(price) AS price FROM genx.price_rules
+      WHERE company=$1 AND branch=$2 AND kind='Offer' AND active AND $3 BETWEEN starts AND ends
+      GROUP BY sku`, [...scope, active.rows[0].day])
+    const prices = new Map<string, number>(offers.rows.map(row => [row.sku, row.price]))
+    for (const product of products) {
+      const offer = prices.get(product.id)
+      if (offer && product.price && offer < product.price) product.price = offer
+    }
     await db.query('COMMIT')
     const byModel = new Set<string>()
     const types = new Map<string,string>()

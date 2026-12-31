@@ -60,7 +60,7 @@ export function checkDot(dot: string, day: string) {
 
 export async function skuProfile(ctx: Context, sku: string, branch = ctx.scope[1]) {
   const { rows } = await ctx.db.query(
-    `SELECT profile FROM genx.tyres
+    `SELECT profile,published FROM genx.tyres
     WHERE company=$1 AND branch=$2 AND id=$3 FOR SHARE`,
     [ctx.scope[0], branch, sku],
   )
@@ -70,7 +70,7 @@ export async function skuProfile(ctx: Context, sku: string, branch = ctx.scope[1
     'CHECK_SKU',
     422,
   )
-  return p
+  return {...p,published:rows[0].published}
 }
 
 export async function movement(
