@@ -662,6 +662,144 @@ export async function exerciseFinance(pool: Pool) {
       "SELECT sum(CASE WHEN debit='Receivables' THEN amount WHEN credit='Receivables' THEN -amount ELSE 0 END)::text AS due FROM genx.entries WHERE company='INV' AND branch='HQ'",
     )
     assert.equal(net.rows[0].due, '4100')
+    {
+      const hrUser = await account('HR')
+      const worker = await account('Employee')
+      const outsider = await account('Employee')
+      const note = 'Payroll test'
+      const method = 'Bank transfer'
+      const runs = 'branches/HQ/payroll/runs'
+      const period = month
+      const job = {
+        code: 'EMP1',
+        name: 'Worker',
+        joined: period + '-01',
+        from: period,
+        login: worker.id,
+        department: 'Store',
+        site: 'HQ',
+        title: 'Assistant',
+        contract: 'Permanent',
+        basis: 'Monthly',
+        salary: 100000,
+        rate: 500,
+        standard: 8,
+        allowance: 5000,
+        roster: 'Day',
+        note,
+      }
+      await api(sales, 'saveEmployment', 403, job)
+      const employee = (await api(hrUser, 'saveEmployment', 200, job)).id
+      await api(remote, 'employees?id=' + employee, 404)
+      await api(outsider, 'me/employment', 403)
+      await api(worker, 'me/employment')
+      const request = await api(worker, 'applyLeave', 200, {
+        start: day,
+        end: day,
+        leaveType: 'Annual',
+        reason: note,
+      })
+      await api(hrUser, 'decideLeave', 200, { id: request.id, version: 1, decision: 'Rejected', note })
+      const shift = {
+        employee,
+        shift: day,
+        status: 'Present',
+        start: '08:00',
+        end: '18:00',
+        pause: 60,
+        commission: 1000,
+      }
+      await api(hrUser, 'markShift', 200, shift)
+      await api(hrUser, 'markShift', 409, shift)
+      await api(clerk, 'staffLoan', 200, {
+        employee,
+        start: period,
+        amount: 12000,
+        installment: 5000,
+        purpose: 'Staff loan',
+        note,
+        method,
+        reference: 'LOAN01',
+      })
+      for (const [component, amount] of [
+        ['Bonus', 4000],
+        ['APIT', 1500],
+        ['Deduction', 300],
+      ])
+        await api(clerk, 'payItem', 200, { employee, period, component, amount, note })
+      const draft = { period, employees: [employee], confirm: true, note }
+      await api(remote, runs, 403, draft)
+      await api(clerk, runs, 400, { ...draft, employees: [employee, employee] })
+      const rejectedRun = await api(lead, runs, 201, draft)
+      const rejectPath = runs + '/' + rejectedRun.id + '/review'
+      const reject = { version: 1, decision: 'Rejected', note }
+      await api(lead, rejectPath, 403, reject)
+      const secondManager = await account('Manager')
+      await api(secondManager, rejectPath, 200, reject)
+      assert.equal((await api(worker, 'me/payslips')).items.length, 0)
+      const prepared = await api(clerk, runs, 201, draft)
+      const path = runs + '/' + prepared.id
+      const line = prepared.lines[0]
+      assert.equal(line.staffEPF, 8480)
+      assert.equal(line.employerEPF, 12720)
+      assert.equal(line.employerETF, 3180)
+      assert.equal(line.overtime, 500)
+      assert.equal(line.gross, 110500)
+      assert.equal(line.cost, 126400)
+      assert.equal(line.net, 95220)
+      await api(clerk, runs, 409, draft)
+      await api(hrUser, 'payItem', 409, { employee, period, component: 'Bonus', amount: 1, note })
+      await api(lead, 'period', 409, { version: 3, through: period + '-01', note })
+      await api(hrUser, 'exitEmployee', 409, { id: employee, version: 1, exit: day, note })
+      const review = { version: 1, decision: 'Approved', note }
+      await api(clerk, path + '/review', 403, review)
+      await api(lead, path + '/review', 200, review)
+      const pay = { version: 2, method, reference: 'SAL01', expectedNet: 95220 }
+      await api(lead, path + '/pay', 403, pay)
+      const pair = await Promise.all([1, 2].map(() => api(clerk, path + '/pay', [200, 409], pay)))
+      assert.equal(pair.filter((r) => r.version === 3).length, 1)
+      assert.equal((await api(clerk, path)).status, 'Paid')
+      assert.equal((await api(worker, 'me/payslips')).items.length, 1)
+      await api(worker, 'me/payslips/' + line.id)
+      await api(outsider, 'me/payslips/' + line.id, 403)
+      const dues = await api(clerk, 'liabilities?period=' + period + '&fund=EPF')
+      assert.equal(dues.amount, 21200)
+      const remit = {
+        period,
+        fund: 'EPF',
+        payments: dues.payments,
+        amount: dues.amount,
+        method,
+        reference: 'EPF01',
+        note,
+      }
+      await api(clerk, 'remitPayroll', 200, remit)
+      await api(clerk, 'remitPayroll', 409, remit)
+      assert.equal((await api(clerk, 'advances?employee=' + employee)).items[0].balance, 7000)
+      const extra = await api(hrUser, 'saveEmployment', 200, { ...job, code: 'EMP2', login: outsider.id })
+      await api(outsider, 'me/employment')
+      await api(outsider, 'me/payslips/' + line.id, 404)
+      const absence = await api(outsider, 'applyLeave', 200, {
+        start: day,
+        end: day,
+        leaveType: 'Annual',
+        reason: note,
+      })
+      const approve = { id: absence.id, version: 1, decision: 'Approved', note }
+      await api(hrUser, 'decideLeave', 200, approve)
+      await api(hrUser, 'decideLeave', 409, approve)
+      assert.equal(
+        (await api(hrUser, 'attendance?employee=' + extra.id + '&period=' + period)).items[0].status,
+        'Leave',
+      )
+      await api(hrUser, 'cancelLeave', 200, { id: absence.id, version: 2, note })
+      assert.equal(
+        (await api(hrUser, 'attendance?employee=' + extra.id + '&period=' + period)).items.length,
+        0,
+      )
+      await api(hrUser, 'exitEmployee', 200, { id: extra.id, version: 1, exit: day, note })
+      await api(outsider, 'me/employment', 401)
+    }
     assert.equal(result.debit, result.credit)
     await assert.rejects(pool.query('DELETE FROM genx.entries'), /append only/)
   } finally {

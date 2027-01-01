@@ -116,6 +116,10 @@ export async function changeBooks(ctx: Context, name: string, data: unknown, pol
       return { id: scope[1], version: policy.version + 1 }
     }
     const input = bookInputs.period.parse(data)
+    if(input.through){
+      const runs=await db.query("SELECT 1 FROM genx.salary_runs WHERE company=$1 AND branch=$2 AND period<=$3 AND status IN ('Pending','Approved') LIMIT 1",[...scope,input.through.slice(0,7)])
+      ensure(!runs.rowCount,'OPEN_PAYROLL')
+    }
     ensure(input.version === policy.periodVersion, 'STALE_PERIOD')
     ensure(!input.through || input.through < day, 'ONLY_PRIOR_DAYS', 422)
     ensure(!policy.yearEnd || (input.through && input.through >= policy.yearEnd), 'YEAR_LOCKED')

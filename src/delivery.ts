@@ -234,6 +234,11 @@ export async function deliver(ctx: Context, name: string, data: unknown, policy:
       )
       return { id: input.agent, version: input.version + 1 }
     }
+    const commission = await db.query(`SELECT 1 FROM genx.employees e JOIN genx.shifts s
+      ON (s.company,s.branch,s.employee)=(e.company,e.branch,e.id)
+      WHERE e.company=$1 AND e.branch=$2 AND e.agent=$3 AND s.commission>0 AND left(s.day::text,7)=$4 LIMIT 1`,
+      [...scope,input.agent,input.month])
+    ensure(!commission.rowCount,'COMMISSION_ALREADY_RECORDED')
     ensure(input.month <= day.slice(0, 7) && input.amount === record.balance, 'PAYOUT_CHANGED')
     ensure(!policy.through || day > policy.through, 'PERIOD_CLOSED')
     const drawer = await cash(ctx, day)

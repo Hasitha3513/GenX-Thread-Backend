@@ -1,3 +1,4 @@
+import {hrPath} from './hr.ts'
 import {returnPath} from './returns.ts'
 import {orderPath} from './sales.ts'
 import { inventoryPath } from './inventory.ts'
@@ -17,7 +18,7 @@ export function createApp(check: () => Promise<void>, log: (line: string) => voi
     res.setHeader('Content-Type', 'application/json')
     const path = req.url?.split('?')[0] ?? ''
     const memberRoute=/^\/api\/v1\/me\/(orders|invoices|requests|returns|quotes)\/[a-f0-9-]{36}$/.exec(path)
-    const route = memberRoute ? '/api/v1/me/'+memberRoute[1] : returnPath(path)?.route ?? orderPath(path)?.route ?? inventoryPath(path,req.method)?.route ?? publicRoute(path) ?? (path === '/health/live' || path === '/health/ready' || api?.routes.has(path) ? path : 'unknown')
+    const route = memberRoute ? '/api/v1/me/'+memberRoute[1] : hrPath(path,req.method)?.route ?? returnPath(path)?.route ?? orderPath(path)?.route ?? inventoryPath(path,req.method)?.route ?? publicRoute(path) ?? (path === '/health/live' || path === '/health/ready' || api?.routes.has(path) ? path : 'unknown')
     res.once('finish', () => log(JSON.stringify({
       event: 'request', requestId, route, method: req.method, status: res.statusCode,
       durationMs: Math.round(performance.now() - started),

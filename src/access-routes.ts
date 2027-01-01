@@ -1,3 +1,4 @@
+import {hrPath} from './hr.ts'
 import {returnPath} from './returns.ts'
 import {orderPath} from './sales.ts'
 import { finance, financeInput, financeRoutes } from './finance.ts'
@@ -108,15 +109,15 @@ export async function handleAccess(pool: Pool, key: Buffer, path: string, req: I
         (user.department && user.department !== user.assigned_department) ||
         !allowedNow(user, user.day, user.clock)) return await deny()
     if (financial) {
-      const order=returnPath(req.url??'')??orderPath(req.url??'')
-      if(order && order.branch!==user.branch)return await deny()
-      if(req.url?.startsWith('/api/v1/me/') && route!=='stops' && user.role!=='Customer')return await deny()
+      const order=hrPath(req.url??'',req.method)??returnPath(req.url??'')??orderPath(req.url??'')
+      if(order?.branch && order.branch!==user.branch)return await deny()
+      if(req.url?.startsWith('/api/v1/me/') && !['stops','employment','leave','payslips'].includes(route) && user.role!=='Customer')return await deny()
       if (!permitted.includes(financial.grant)) return await deny()
       if (financial.name==='review' && !permitted.includes('review')) return await deny()
       if (financial.name==='quote' && financial.write && 'discount' in financial.write.data &&
         financial.write.data.discount && !permitted.includes('Discount')) return await deny()
       const body=await finance({ db,scope,actor:user.id,role:user.role,day:user.day,limit:limits.purchase },financial,audit)
-      return await finish(financial.write && ['journal','quote','hold','checkout','order','invoice','requestReturn','refund'].includes(financial.name) ? 201 : 200,body)
+      return await finish(financial.write && ['preparePayroll','journal','quote','hold','checkout','order','invoice','requestReturn','refund'].includes(financial.name) ? 201 : 200,body)
     }
     if (command) {
       const action = inventoryAction(command.name, !!command.key)

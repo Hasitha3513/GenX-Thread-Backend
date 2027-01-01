@@ -19,18 +19,20 @@ export function allowedNow(policy: Window, date: string, clock: string) {
   return policy.days.includes(weekday)
 }
 
-export const actions = ['viewMember','editMember','manageRewards','customerDesk','runStop','viewStops','assignAgent','agentBooks','requestReturn','resolveReturn','makeRefund','viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','manageAccess', 'setLimits', 'Expense', 'Purchase', 'Margin', 'Discount', 'review', 'audit', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock', 'controlStock', 'matchBill','financeRead','quotePrice','creditRead','makeJournal','checkJournal','setPricing','setCredit','lockBooks','holdCredit']
+export const actions = ['staffRead','ownStaff','payRead','manageEmployees','attendance','payRules','approveLeave','ownLeave','payItems','paySalaries','preparePayroll','approvePayroll','viewMember','editMember','manageRewards','customerDesk','runStop','viewStops','assignAgent','agentBooks','requestReturn','resolveReturn','makeRefund','viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','manageAccess', 'setLimits', 'Expense', 'Purchase', 'Margin', 'Discount', 'review', 'audit', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock', 'controlStock', 'matchBill','financeRead','quotePrice','creditRead','makeJournal','checkJournal','setPricing','setCredit','lockBooks','holdCredit']
 const grants = new Map([
   ['Manager', actions],
   ['Customer',['viewMember','editMember','viewPayments','checkout','viewSales']],
   ['Agent',['runStop','viewStops']],
-  ['Accounts', ['customerDesk','agentBooks','viewStops','makeRefund','viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','financeRead','quotePrice','creditRead','makeJournal','setCredit','Expense', 'review', 'purchaseRead', 'matchBill']],
+  ['HR',['staffRead','manageEmployees','attendance','approveLeave','payItems','payRead']],
+  ['Employee',['ownStaff','ownLeave']],
+  ['Accounts', ['staffRead','payItems','paySalaries','preparePayroll','payRead','customerDesk','agentBooks','viewStops','makeRefund','viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','financeRead','quotePrice','creditRead','makeJournal','setCredit','Expense', 'review', 'purchaseRead', 'matchBill']],
   ['Inventory', ['Purchase', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock']],
   ['Sales', ['customerDesk','assignAgent','viewStops','requestReturn','receivePayment','viewSales','issueInvoice','quotePrice','creditRead','holdCredit','Margin', 'Discount', 'catalogueRead', 'checkAvailability']],
 ])
 
 export function permissions(role: string, denied: string[], readOnly: boolean) {
-  return (grants.get(role) ?? []).filter(action => !denied.includes(action) && (!readOnly || ['financeRead','creditRead','audit','catalogueRead','checkAvailability', 'stockRead','purchaseRead'].includes(action)))
+  return (grants.get(role) ?? []).filter(action => !denied.includes(action) && (!readOnly || (role==='Employee' && action==='ownStaff') || ['financeRead','creditRead','audit','catalogueRead','checkAvailability', 'stockRead','purchaseRead'].includes(action)))
 }
 
 export function canReview(user: { id: string; role: string }, row: {

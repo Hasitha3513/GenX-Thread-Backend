@@ -85,7 +85,7 @@ export function authRoutes({ pool, store, branch: publicBranch = 'HQ', verifyGoo
       JOIN genx.companies c ON c.code=a.company
       JOIN genx.memberships m ON m.company=a.company AND m.account=a.id
       JOIN genx.branches b ON b.company=m.company AND b.id=m.branch
-      WHERE a.company=$1 AND a.active AND c.active AND b.active
+      WHERE a.company=$1 AND a.active AND c.active AND b.active AND m.employed
         AND ((a.id=$2 AND a.password_hash=$4) OR (a.role='Customer' AND a.google_sub=$5))
       ORDER BY (b.id='HQ') DESC,b.id LIMIT 1 FOR SHARE OF a,b,c,m
       RETURNING branch, expires_at AS "expiresAt"`, [company, account, digest(token), hash, subject])
@@ -112,7 +112,8 @@ export function authRoutes({ pool, store, branch: publicBranch = 'HQ', verifyGoo
       JOIN genx.accounts a ON a.company=s.company AND a.id=s.account
       JOIN genx.companies c ON c.code=s.company
       JOIN genx.branches b ON b.company=s.company AND b.id=s.branch
-      WHERE s.digest=$1 AND s.expires_at>now() AND a.active AND c.active AND b.active`, [key])
+      JOIN genx.memberships m ON m.company=s.company AND m.branch=s.branch AND m.account=s.account
+      WHERE s.digest=$1 AND s.expires_at>now() AND a.active AND c.active AND b.active AND m.employed`, [key])
     const user = result.rows[0]
     if (!user) return unauthorized()
     if (path.endsWith('/me')) return reply(200, { user })
@@ -120,7 +121,7 @@ export function authRoutes({ pool, store, branch: publicBranch = 'HQ', verifyGoo
       const { rows } = await pool.query(`
         SELECT b.id, b.name FROM genx.memberships m JOIN genx.branches b
         ON b.company=m.company AND b.id=m.branch
-        WHERE m.company=$1 AND m.account=$2 AND b.active ORDER BY b.id`, [user.company, user.id])
+        WHERE m.company=$1 AND m.account=$2 AND b.active AND m.employed ORDER BY b.id`, [user.company, user.id])
       return reply(200, { items: rows, current: user.branch })
     }
     const { branch } = await readJson(req, ['branch'])
@@ -129,7 +130,7 @@ export function authRoutes({ pool, store, branch: publicBranch = 'HQ', verifyGoo
       UPDATE genx.sessions s SET branch=b.id FROM genx.memberships m
       JOIN genx.branches b ON b.company=m.company AND b.id=m.branch
       WHERE s.digest=$1 AND s.expires_at>now() AND s.company=m.company AND s.account=m.account
-        AND b.id=$2 AND b.active RETURNING s.branch`, [key, branch])
+        AND b.id=$2 AND b.active AND m.employed RETURNING s.branch`, [key, branch])
     if (!changed.rowCount) throw new RequestError(403, 'BRANCH_DENIED')
     reply(200, { branch })
   }

@@ -1,4 +1,6 @@
 import { reconcile } from './loyalty.ts'
+import { hrInputs, hrReads, hrGrants } from './hr-schema.ts'
+import { hr, hrReport, hrPath } from './hr.ts'
 import { memberInputs, memberReads, changeMember, memberReport } from './customers.ts'
 import { deliveryInputs, deliveryReport, deliver } from './delivery.ts'
 import { returnInputs, handleReturn, listReturns, returnPath } from './returns.ts'
@@ -13,6 +15,7 @@ import { bookInputs, books, changeBooks, manualAccounts, settings } from './book
 
 const writes = {
   cancelOrder: salesInputs.cancel,
+  ...hrInputs,
   ...memberInputs,
   ...commercialInputs,
   ...bookInputs,
@@ -22,6 +25,7 @@ const writes = {
   ...deliveryInputs,
 }
 const grants: Record<keyof typeof writes, string> = {
+  ...hrGrants,
   payout: 'settlePayment',
   receipt: 'receivePayment',
   settle: 'settlePayment',
@@ -64,6 +68,7 @@ const grants: Record<keyof typeof writes, string> = {
   release: 'setCredit',
 }
 const reads = new Map([
+  ...hrReads,
   ...memberReads,
   ['paymentHistory', 'financeRead'],
   ['statement', 'financeRead'],
@@ -92,6 +97,7 @@ const reads = new Map([
 const prefix = '/api/v1/finance/'
 export const financeRoutes = new Map<string, string>()
 financeRoutes.set('/api/v1/me/quotes', 'GET')
+for (const route of ['employment', 'leave', 'payslips']) financeRoutes.set('/api/v1/me/' + route, 'GET')
 financeRoutes.set('/api/v1/me/stops', 'GET')
 for (const name of [
   'orders',
@@ -120,10 +126,15 @@ export async function financeInput(name: string, req: IncomingMessage) {
     ensure(!query.size, 'INVALID_FILTER', 400)
     query.set('id', item[2]!)
   }
+  const payroll = hrPath(req.url ?? '', req.method)
+  if (payroll?.id && reads.has(name)) {
+    ensure(!query.size, 'INVALID_FILTER', 400)
+    query.set('id', payroll.id)
+  }
   if (reads.has(name)) return { name, query, grant: reads.get(name)!, write: null }
   const op = name as keyof typeof writes
   const schema = writes[op]
-  const path = returnPath(req.url ?? '') ?? orderPath(req.url ?? '')
+  const path = payroll ?? returnPath(req.url ?? '') ?? orderPath(req.url ?? '')
   const fields = Object.keys(schema.shape).filter((key) => !path?.id || key !== 'id')
   const body = await readJson(req, fields)
   const parsed = schema.safeParse(path?.id ? { ...body, id: path.id } : body)
@@ -139,6 +150,7 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
   const { db, scope, actor, role } = ctx
   const { name, query, write } = req
   if (!write) {
+    if (hrReads.has(name)) return hrReport(ctx, name, query, await settings(ctx))
     if (memberReads.has(name)) return memberReport(ctx, name, query)
     if (['stops', 'earnings', 'dispatchQueue', 'deliveryHistory', 'settlements'].includes(name))
       return deliveryReport(ctx, name, query)
@@ -208,23 +220,26 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
   const policy = await settings(ctx)
   if (name === 'cancelOrder') ensure(role === 'Customer', 'CUSTOMER_ONLY', 403)
   const operation = name === 'cancelOrder' ? 'cancel' : name
-  const handler = Object.hasOwn(memberInputs, name)
-    ? changeMember
-    : Object.hasOwn(deliveryInputs, name)
-      ? deliver
-      : Object.hasOwn(returnInputs, name)
-        ? handleReturn
-        : Object.hasOwn(paymentInputs, name)
-          ? pay
-          : Object.hasOwn(salesInputs, operation)
-            ? sell
-            : Object.hasOwn(bookInputs, name)
-              ? changeBooks
-              : commercial
+  const handler = Object.hasOwn(hrInputs, name)
+    ? hr
+    : Object.hasOwn(memberInputs, name)
+      ? changeMember
+      : Object.hasOwn(deliveryInputs, name)
+        ? deliver
+        : Object.hasOwn(returnInputs, name)
+          ? handleReturn
+          : Object.hasOwn(paymentInputs, name)
+            ? pay
+            : Object.hasOwn(salesInputs, operation)
+              ? sell
+              : Object.hasOwn(bookInputs, name)
+                ? changeBooks
+                : commercial
   const result = await handler(ctx, operation, data, policy)
   await reconcile(ctx, operation, result)
   // Keep personal contact information, messages and payment references out of the audit log.
   function auditDetails() {
+    if (handler === hr) return { version: result.version, status: result.status }
     if (handler === changeMember || name === 'cancelOrder')
       return { version: result.version, amount: result.amount }
     if (handler === deliver) return { state: result.state, version: result.version, amount: result.amount }
