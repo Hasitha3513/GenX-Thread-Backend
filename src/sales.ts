@@ -100,7 +100,7 @@ export async function documents(ctx: Context, name: string, query: URLSearchPara
     400,
   )
   const result = await db.query(
-    `SELECT o.id,o.status,o.version,o.detail-'reason'-'operator' AS detail,o.party,o.estimate,e.snapshot->'grand' AS total,
+    `SELECT o.id,o.status,o.version,o.detail-'reason'-'operator' AS detail,d.state AS route,d.completed::text AS completed,o.party,o.estimate,e.snapshot->'grand' AS total,
  CASE WHEN $3::uuid IS NULL THEN NULL ELSE (SELECT jsonb_agg(item-'cost'-'below' ORDER BY n)
  FROM jsonb_array_elements(e.snapshot->'lines') WITH ORDINALITY AS line(item,n)) END AS lines,
  e.snapshot->'charges' AS charges,e.snapshot->'freight' AS freight,e.snapshot->'discount' AS discount,
@@ -108,6 +108,7 @@ export async function documents(ctx: Context, name: string, query: URLSearchPara
  i.id AS invoice,CASE WHEN $3::uuid IS NULL THEN null ELSE i.document END AS document
  FROM genx.orders o JOIN genx.estimates e ON (o.company,o.branch,o.estimate)=(e.company,e.branch,e.id)
  LEFT JOIN genx.invoices i ON (i.company,i.branch,i.sale)=(o.company,o.branch,o.id)
+ LEFT JOIN genx.deliveries d ON (o.company,o.branch,o.id)=(d.company,d.branch,d.sale)
  LEFT JOIN genx.balances b ON (i.company,i.branch,i.id)=(b.company,b.branch,b.invoice)
  WHERE o.company=$1 AND o.branch=$2 AND ($3::uuid IS NULL OR ${name === 'orders' ? 'o' : 'i'}.id=$3)
  AND ($4::boolean OR o.party=$5) AND ($7::boolean OR o.actor=$5 OR o.actor=o.party) AND ($6::boolean OR i.id IS NOT NULL)

@@ -1,3 +1,4 @@
+import {deliveryMigration} from './delivery.ts'
 import { returnsMigration } from './returns.ts'
 import { paymentMigration } from './payments.ts'
 import { salesMigration } from './sales.ts'
@@ -20,6 +21,7 @@ const migrations = [
   salesMigration,
   paymentMigration,
   returnsMigration,
+  deliveryMigration,
 ]
 
 function checksum(sql: string) {

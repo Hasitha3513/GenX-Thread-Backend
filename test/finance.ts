@@ -52,7 +52,10 @@ export async function exerciseFinance(pool: Pool) {
       key: string = randomUUID(),
     ) {
       const direct =
-        path.startsWith('storefront/') || path.startsWith('approvals/') || path.startsWith('branches/')
+        path.startsWith('me/') ||
+        path.startsWith('storefront/') ||
+        path.startsWith('approvals/') ||
+        path.startsWith('branches/')
       const res = await fetch(base + (direct ? '' : 'finance/') + path, {
         method: body ? 'POST' : 'GET',
         headers: {
@@ -344,10 +347,105 @@ export async function exerciseFinance(pool: Pool) {
     })
     await api(lead, 'settle', 200, { ...clear, id: returned.id, decision: 'Return' })
     assert.equal((await api(buyer, 'invoices?id=' + issued.invoice)).available, 4100)
+    const courier = await account('Agent')
+    const alternate = await account('Agent')
+    await api(lead, 'policy', 200, { version: 5, rules: [], marginBps: 0 })
+    await api(lead, 'branches/HQ/opening', 201, {
+      sku: 'T1',
+      cost: 1000,
+      qty: 2,
+      place: 'shop',
+      reason: 'Dispatch fixture',
+    })
+    const shipment = await api(buyer, 'checkout', 201, {
+      ...repeated,
+      delivery: 'Delivery',
+      method: 'Pay on delivery',
+      address: 'Test Road',
+    })
+    const stopId = shipment.id
+    const assignment = { id: stopId, version: 0, agent: courier.id, area: 'Central', capacity: 1 }
+    await api(courier, 'assign', 403, assignment)
+    assert.ok((await api(lead, 'dispatchQueue')).items.some((r: { id: string }) => r.id === stopId))
+    await api(lead, 'assign', 200, assignment)
+    assert.equal((await api(courier, 'me/stops')).items[0].id, stopId)
+    await api(courier, 'deliveryHistory?id=' + stopId, 403)
+    assert.equal((await api(alternate, 'stops')).items.length, 0)
+    const stopPath = 'stops?id=' + stopId
+    await api(alternate, stopPath, 404)
+    await api(courier, 'invoices', 403)
+    assert.equal((await api(courier, stopPath)).address, 'Test Road')
+    const visit = (v: number) => ({ id: stopId, version: v })
+    await api(courier, 'dispatch', 409, visit(1))
+    await api(courier, 'accept', 200, visit(1))
+    await api(courier, 'prepare', 200, visit(2))
+    await api(courier, 'dispatch', 200, visit(3))
+    await api(lead, 'assign', 409, { ...assignment, version: 4, agent: alternate.id })
+    await api(courier, 'failDelivery', 200, { ...visit(4), reason: 'Customer away' })
+    await api(courier, 'dispatch', 200, visit(5))
+    assert.equal((await api(buyer, 'orders?id=' + stopId)).route, 'En route')
+    const proof = { signature: 'Received by buyer' }
+    await api(courier, 'deliver', 409, { ...visit(6), ...proof, collected: 8200 })
+    await api(courier, 'partial', 422, { ...visit(6), ...proof, sku: 'T1', qty: 2 })
+    await api(courier, 'partial', 200, { ...visit(6), ...proof, sku: 'T1', qty: 1 })
+    assert.equal((await api(courier, stopPath)).lines[0].remaining, 1)
+    await api(courier, 'dispatch', 200, visit(7))
+    const drop = { ...visit(8), ...proof, collected: 8200 }
+    await api(courier, 'deliver', 409, { ...drop, collected: 8199 })
+    await api(alternate, 'deliver', 404, drop)
+    await api(courier, 'deliver', 200, drop, 'cod-sync')
+    await api(courier, 'deliver', 200, drop, 'cod-sync')
+    await api(courier, 'deliver', 409, drop)
+    assert.equal((await api(clerk, 'cash')).expected, 1500)
+    const outstanding = await api(clerk, 'settlements')
+    assert.equal(outstanding.items[0].amount, 8200)
+    assert.equal(outstanding.items[0].remitted, null)
+    const log = await api(lead, 'deliveryHistory?id=' + stopId)
+    assert.equal(log.items.length, 9)
+    assert.equal(log.items[4].detail.reason, 'Customer away')
+    assert.equal((await api(courier, stopPath)).phone, null)
+    const deliveredOrder = await api(buyer, 'orders?id=' + stopId)
+    assert.equal(deliveredOrder.route, 'Delivered')
+    assert.equal(deliveredOrder.balance, 0)
+    const collectedPayments = await api(clerk, 'payments?invoice=' + deliveredOrder.invoice)
+    assert.equal(collectedPayments.items.length, 1)
+    await api(lead, 'settle', 409, {
+      id: collectedPayments.items[0].id,
+      decision: 'Reverse',
+      version: 1,
+      note: 'Test reversal',
+    })
+    const month = day.slice(0, 7)
+    const plan = { agent: courier.id, month }
+    await api(lead, 'agentPlan', 200, { ...plan, target: 8000, rateBps: 200, bonus: 100, version: 0 })
+    const summary = 'earnings?month=' + month + '&agent=' + courier.id
+    assert.equal((await api(courier, summary)).balance, 0)
+    await api(alternate, summary, 403)
+    await api(clerk, 'remit', 409, { ...visit(9), amount: 8100 })
+    await api(clerk, 'remit', 200, { ...visit(9), amount: 8200 })
+    await api(clerk, 'remit', 409, { ...visit(9), amount: 8200 })
+    assert.equal((await api(courier, summary)).balance, 264)
+    await api(sales, summary, 403)
+    await api(clerk, 'agentPayout', 409, { ...plan, amount: 263 })
+    const races = await Promise.all(
+      [1, 2].map(() => api(clerk, 'agentPayout', [200, 409], { ...plan, amount: 264 })),
+    )
+    assert.deepEqual(races.map((record) => record.http).sort(), [200, 409])
+    assert.equal((await api(clerk, 'settlements')).payouts[0].amount, 264)
+    assert.equal((await api(courier, summary)).balance, 0)
+    await api(clerk, 'agentPayout', 409, { ...plan, amount: 264 })
     const cash = await api(clerk, 'cash')
-    assert.equal(cash.expected, 1500)
+    assert.equal(
+      (
+        await pool.query(
+          "SELECT sum(CASE WHEN debit='Agent cash' THEN amount WHEN credit='Agent cash' THEN -amount ELSE 0 END) AS custody FROM genx.entries WHERE company='INV' AND branch='HQ'",
+        )
+      ).rows[0].custody,
+      '0',
+    )
+    assert.equal(cash.expected, 9436)
     await api(clerk, 'closeCash', 409, { day: cash.day, counted: 1499 })
-    await api(clerk, 'closeCash', 200, { day: cash.day, counted: 1500 })
+    await api(clerk, 'closeCash', 200, { day: cash.day, counted: 9436 })
     await api(sales, 'receipt', 409, { ...receipt, invoice: issued.invoice })
     await assert.rejects(pool.query('DELETE FROM genx.payment_events'), /append only/)
     const supplierBalance = await api(clerk, 'payables?purchase=' + po.id)
@@ -383,7 +481,7 @@ export async function exerciseFinance(pool: Pool) {
     const daily = await api(clerk, 'statement')
     assert.equal(
       daily.items.find((row: { method: string; state: string }) => row.method === 'Cash').receipts,
-      '1500',
+      '9700',
     )
     assert.equal(
       daily.items.find(
@@ -398,41 +496,62 @@ export async function exerciseFinance(pool: Pool) {
         (item: { reference: string | null; purchase: string | null }) => !item.reference && !item.purchase,
       ),
     )
-    const requests='branches/HQ/invoices/'+issued.invoice+'/returns'
-    const returnBasket={sku:'T1',qty:1,reason:'Size mismatch',version:issued.version}
-    await api(buyer,requests,403,returnBasket)
-    await api(remote,requests,403,returnBasket)
-    await api(sales,requests,422,{...returnBasket,qty:2})
-    const firstRequest=await api(lead,requests,201,returnBasket)
-    const declined='branches/HQ/returns/'+firstRequest.id+'/decision'
-    await api(lead,declined,403,{approve:false,version:1})
-    const requestedReturn=await api(sales,'requestReturn',201,{...returnBasket,id:posted.invoice,version:posted.version})
-    const route='branches/HQ/returns/'+requestedReturn.id+'/decision'
-    const accept={approve:true,version:1,restock:false}
-    await api(sales,route,403,accept)
-    await api(remote,'returns?id='+requestedReturn.id,404)
-    await api(lead,route,422,{...accept,serials:['BAD-ONE']})
-    const issuedUnit=(await api(buyer,'invoices?id='+posted.invoice)).document.lines[0].units[0]
-    const serials=issuedUnit.serial?[issuedUnit.serial.toLowerCase()]:[]
-    const approval={...accept,serials,untagged:1-serials.length}
-    const decisions=await Promise.all([1,2].map(()=>api(lead,route,[200,409],approval)))
-    assert.deepEqual(decisions.map(r=>r.http).sort(),[200,409])
-    const completed=decisions.find(r=>r.http===200)
-    assert.equal(completed.refund,4100)
-    assert.equal(completed.credit,0)
-    const inspected=(await api(buyer,'returns?id='+requestedReturn.id))
-    assert.equal(inspected.details.cost,undefined)
-    assert.equal((await pool.query("SELECT held FROM genx.lots WHERE id=$1",[completed.allocations[0].target])).rows[0].held,true)
-    await api(lead,'settle',409,{id:(await api(clerk,'payments?invoice='+posted.invoice)).items.find((r:{method:string})=>r.method==='Bank transfer').id,version:1,decision:'Reverse',note:'Already refunded'})
-    const payout={id:requestedReturn.id,version:2,amount:4100,method:'Bank transfer',reference:'RET-451'}
-    await api(sales,'refund',403,payout)
-    await api(clerk,'refund',409,{...payout,amount:1})
-    const paidReturn=await api(clerk,'refund',201,payout,'refund-ok')
-    assert.equal((await api(clerk,'refund',201,payout,'refund-ok')).payment,paidReturn.payment)
-    await api(clerk,'refund',409,payout)
-    await api(sales,requests,422,returnBasket)
-    const rejection=await api(lead,'returns?id='+firstRequest.id)
-    assert.equal(rejection.status,'pending')
+    const requests = 'branches/HQ/invoices/' + issued.invoice + '/returns'
+    const returnBasket = { sku: 'T1', qty: 1, reason: 'Size mismatch', version: issued.version }
+    await api(buyer, requests, 403, returnBasket)
+    await api(remote, requests, 403, returnBasket)
+    await api(sales, requests, 422, { ...returnBasket, qty: 2 })
+    const firstRequest = await api(lead, requests, 201, returnBasket)
+    const declined = 'branches/HQ/returns/' + firstRequest.id + '/decision'
+    await api(lead, declined, 403, { approve: false, version: 1 })
+    const requestedReturn = await api(sales, 'requestReturn', 201, {
+      ...returnBasket,
+      id: posted.invoice,
+      version: posted.version,
+    })
+    const route = 'branches/HQ/returns/' + requestedReturn.id + '/decision'
+    const accept = { approve: true, version: 1, restock: false }
+    await api(sales, route, 403, accept)
+    await api(remote, 'returns?id=' + requestedReturn.id, 404)
+    await api(lead, route, 422, { ...accept, serials: ['BAD-ONE'] })
+    const issuedUnit = (await api(buyer, 'invoices?id=' + posted.invoice)).document.lines[0].units[0]
+    const serials = issuedUnit.serial ? [issuedUnit.serial.toLowerCase()] : []
+    const approval = { ...accept, serials, untagged: 1 - serials.length }
+    const decisions = await Promise.all([1, 2].map(() => api(lead, route, [200, 409], approval)))
+    assert.deepEqual(decisions.map((r) => r.http).sort(), [200, 409])
+    const completed = decisions.find((r) => r.http === 200)
+    assert.equal(completed.refund, 4100)
+    assert.equal(completed.credit, 0)
+    const inspected = await api(buyer, 'returns?id=' + requestedReturn.id)
+    assert.equal(inspected.details.cost, undefined)
+    assert.equal(
+      (await pool.query('SELECT held FROM genx.lots WHERE id=$1', [completed.allocations[0].target])).rows[0]
+        .held,
+      true,
+    )
+    await api(lead, 'settle', 409, {
+      id: (await api(clerk, 'payments?invoice=' + posted.invoice)).items.find(
+        (r: { method: string }) => r.method === 'Bank transfer',
+      ).id,
+      version: 1,
+      decision: 'Reverse',
+      note: 'Already refunded',
+    })
+    const payout = {
+      id: requestedReturn.id,
+      version: 2,
+      amount: 4100,
+      method: 'Bank transfer',
+      reference: 'RET-451',
+    }
+    await api(sales, 'refund', 403, payout)
+    await api(clerk, 'refund', 409, { ...payout, amount: 1 })
+    const paidReturn = await api(clerk, 'refund', 201, payout, 'refund-ok')
+    assert.equal((await api(clerk, 'refund', 201, payout, 'refund-ok')).payment, paidReturn.payment)
+    await api(clerk, 'refund', 409, payout)
+    await api(sales, requests, 422, returnBasket)
+    const rejection = await api(lead, 'returns?id=' + firstRequest.id)
+    assert.equal(rejection.status, 'pending')
 
     const result = await api(clerk, 'trial')
     const net = await pool.query(

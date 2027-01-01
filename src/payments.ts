@@ -178,7 +178,7 @@ export async function paymentReport(ctx: Context, name: string, query: URLSearch
   ensure(rows.length <= 500, 'NARROW_FILTER', 422)
   return { items: rows }
 }
-export async function pay(ctx: Context, name: string, data: unknown, policy: Policy) {
+export async function pay(ctx: Context, name: string, data: unknown, policy: Policy, courier=false) {
   const { db, scope, actor, day } = ctx
   if (name === 'closeCash') {
     const input = paymentInputs.closeCash.parse(data)
@@ -206,9 +206,9 @@ export async function pay(ctx: Context, name: string, data: unknown, policy: Pol
     invoice = 'purchase' in input ? input.purchase : input.invoice
     amount = input.amount
     method = input.method
-    ensure(ctx.role !== 'Sales' || method === 'Cash', 'ACCOUNTS_REQUIRED', 403)
+    ensure(courier||ctx.role !== 'Sales' || method === 'Cash', 'ACCOUNTS_REQUIRED', 403)
     ensure(!supplier || ctx.role === 'Manager' || ctx.role === 'Accounts', 'ACCOUNTS_REQUIRED', 403)
-    ensure(policy.tenders.receipts.includes(input.method), 'TENDER_DISABLED')
+    ensure(courier?policy.tenders.online.includes('Pay on delivery'):policy.tenders.receipts.includes(input.method), 'TENDER_DISABLED')
     const ref = input.reference?.toUpperCase().replace(/\s+/g, '')
     ensure(
       method === 'Cash' ? ref === undefined : !!ref && ref.length >= 2 && /[A-Z0-9]/.test(ref),
@@ -237,6 +237,8 @@ export async function pay(ctx: Context, name: string, data: unknown, policy: Pol
     const p = rows[0]
     ensure(p, 'PAYMENT_NOT_FOUND', 404)
     ensure(p.version === input.version, 'STALE_PAYMENT')
+    const cod=await db.query('SELECT 1 FROM genx.deliveries WHERE company=$1 AND branch=$2 AND receipt=$3',[...scope,input.id])
+    ensure(!cod.rowCount,'DELIVERY_RECEIPT_LOCKED')
     ensure(p.actor !== actor, 'INDEPENDENT_REVIEW_REQUIRED', 403)
     ensure(
       input.decision === 'Reverse' ? p.state === 'Cleared' : p.state === 'Pending',
@@ -251,7 +253,7 @@ export async function pay(ctx: Context, name: string, data: unknown, policy: Pol
     note = input.note
     version = p.version + 1
   }
-  if (method === 'Cash') {
+  if (!courier && method === 'Cash') {
     const drawer = await cash(ctx, day)
     ensure(!drawer.closed, 'CASH_CLOSED')
     const outgoing = supplier === (state === 'Cleared')
@@ -277,7 +279,7 @@ export async function pay(ctx: Context, name: string, data: unknown, policy: Pol
     ensure(applied.rows[0].paid>=applied.rows[0].refunds,'RETURN_ALREADY_APPLIED')
   }
   if (delta) {
-    const asset = method === 'Cash' ? 'Cash' : 'Bank'
+    const asset = courier?'Agent cash':method === 'Cash' ? 'Cash' : 'Bank'
     const control = supplier ? 'Trade payables' : 'Receivables'
     const inbound = delta > 0 !== supplier
     const debit = inbound ? asset : control

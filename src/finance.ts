@@ -1,4 +1,5 @@
-import {returnInputs,handleReturn,listReturns,returnPath} from './returns.ts'
+import { deliveryInputs, deliveryReport, deliver } from './delivery.ts'
+import { returnInputs, handleReturn, listReturns, returnPath } from './returns.ts'
 import { paymentInputs, pay, paymentReport } from './payments.ts'
 import type { IncomingMessage } from 'node:http'
 import { orderPath, salesInputs, sell, documents } from './sales.ts'
@@ -8,13 +9,32 @@ import { ensure, type Context } from './stock.ts'
 import { availableCredit, commercial, commercialInputs } from './quotes.ts'
 import { bookInputs, books, changeBooks, manualAccounts, settings } from './books.ts'
 
-const writes = { ...commercialInputs, ...bookInputs, ...salesInputs, ...paymentInputs,...returnInputs }
+const writes = {
+  ...commercialInputs,
+  ...bookInputs,
+  ...salesInputs,
+  ...paymentInputs,
+  ...returnInputs,
+  ...deliveryInputs,
+}
 const grants: Record<keyof typeof writes, string> = {
   payout: 'settlePayment',
   receipt: 'receivePayment',
   settle: 'settlePayment',
   closeCash: 'settlePayment',
-  requestReturn:'requestReturn',resolveReturn:'resolveReturn',refund:'makeRefund',
+  assign: 'assignAgent',
+  accept: 'runStop',
+  prepare: 'runStop',
+  dispatch: 'runStop',
+  partial: 'runStop',
+  failDelivery: 'runStop',
+  deliver: 'runStop',
+  remit: 'agentBooks',
+  agentPlan: 'agentBooks',
+  agentPayout: 'agentBooks',
+  requestReturn: 'requestReturn',
+  resolveReturn: 'resolveReturn',
+  refund: 'makeRefund',
   pickupCredit: 'setCredit',
   preview: 'checkout',
   checkout: 'checkout',
@@ -39,8 +59,13 @@ const reads = new Map([
   ['payables', 'financeRead'],
   ['payments', 'viewPayments'],
   ['balances', 'viewPayments'],
+  ['dispatchQueue', 'assignAgent'],
+  ['deliveryHistory', 'assignAgent'],
+  ['settlements', 'agentBooks'],
+  ['stops', 'viewStops'],
+  ['earnings', 'viewStops'],
   ['cash', 'financeRead'],
-  ['returns','viewSales'],
+  ['returns', 'viewSales'],
   ['orders', 'viewSales'],
   ['invoices', 'viewSales'],
   ['settings', 'financeRead'],
@@ -55,6 +80,7 @@ const reads = new Map([
 ])
 const prefix = '/api/v1/finance/'
 export const financeRoutes = new Map<string, string>()
+financeRoutes.set('/api/v1/me/stops', 'GET')
 for (const name of reads.keys()) financeRoutes.set(prefix + name, 'GET')
 for (const name of Object.keys(writes)) financeRoutes.set(prefix + name, 'POST')
 
@@ -64,7 +90,7 @@ export async function financeInput(name: string, req: IncomingMessage) {
   if (reads.has(name)) return { name, query, grant: reads.get(name)!, write: null }
   const op = name as keyof typeof writes
   const schema = writes[op]
-  const path=returnPath(req.url??'')??orderPath(req.url ?? '')
+  const path = returnPath(req.url ?? '') ?? orderPath(req.url ?? '')
   const fields = Object.keys(schema.shape).filter((key) => !path?.id || key !== 'id')
   const body = await readJson(req, fields)
   const parsed = schema.safeParse(path?.id ? { ...body, id: path.id } : body)
@@ -80,7 +106,9 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
   const { db, scope, actor, role } = ctx
   const { name, query, write } = req
   if (!write) {
-    if(name==='returns')return listReturns(ctx,query)
+    if (['stops', 'earnings', 'dispatchQueue', 'deliveryHistory', 'settlements'].includes(name))
+      return deliveryReport(ctx, name, query)
+    if (name === 'returns') return listReturns(ctx, query)
     if (['payments', 'balances', 'cash', 'payables', 'statement', 'paymentHistory'].includes(name))
       return paymentReport(ctx, name, query)
     if (name === 'orders' || name === 'invoices') return documents(ctx, name, query)
@@ -144,23 +172,31 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
     return previous.rows[0].response
   }
   const policy = await settings(ctx)
-  const result = Object.hasOwn(returnInputs,name)?await handleReturn(ctx,name,data,policy):Object.hasOwn(paymentInputs, name)
-    ? await pay(ctx, name, data, policy)
-    : Object.hasOwn(salesInputs, name)
-      ? await sell(ctx, name, data, policy)
-      : Object.hasOwn(bookInputs, name)
-        ? await changeBooks(ctx, name, data, policy)
-        : await commercial(ctx, name, data, policy)
+  const result = Object.hasOwn(deliveryInputs, name)
+    ? await deliver(ctx, name, data, policy)
+    : Object.hasOwn(returnInputs, name)
+      ? await handleReturn(ctx, name, data, policy)
+      : Object.hasOwn(paymentInputs, name)
+        ? await pay(ctx, name, data, policy)
+        : Object.hasOwn(salesInputs, name)
+          ? await sell(ctx, name, data, policy)
+          : Object.hasOwn(bookInputs, name)
+            ? await changeBooks(ctx, name, data, policy)
+            : await commercial(ctx, name, data, policy)
   await audit(
     'finance_' + name,
     result.id,
-    Object.hasOwn(returnInputs,name)?{status:result.status,version:result.version}:Object.hasOwn(paymentInputs, name)
-      ? { method: result.method, amount: result.amount, version: result.version }
-      : name === 'checkout'
-        ? { total: result.total }
-        : name === 'quote'
-          ? { total: result.grand, approval: result.approval }
-          : data,
+    Object.hasOwn(deliveryInputs, name)
+      ? { state: result.state, version: result.version, amount: result.amount }
+      : Object.hasOwn(returnInputs, name)
+        ? { status: result.status, version: result.version }
+        : Object.hasOwn(paymentInputs, name)
+          ? { method: result.method, amount: result.amount, version: result.version }
+          : name === 'checkout'
+            ? { total: result.total }
+            : name === 'quote'
+              ? { total: result.grand, approval: result.approval }
+              : data,
   )
   await db.query(
     `INSERT INTO genx.finance_commands(company,branch,actor,key,command,response)

@@ -188,6 +188,8 @@ export async function handleReturn(ctx:Context,name:string,data:unknown,policy:P
  }
  ensure(input.restock!==undefined,'RESTOCK_REQUIRED',400)
  ensure(!policy.through||day>policy.through,'PERIOD_CLOSED')
+ const stop=await db.query("SELECT state FROM genx.deliveries WHERE company=$1 AND branch=$2 AND sale=$3",[...scope,r.document.order])
+ ensure(!stop.rowCount||stop.rows[0].state==='Delivered','HANDOVER_PENDING')
  ensure(!r.pending,'PENDING_CHEQUE')
  const snapshot:Snapshot=r.document
  const line=snapshot.lines.find(l=>l.sku===r.sku)
