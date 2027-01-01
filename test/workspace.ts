@@ -1,3 +1,4 @@
+import { openings } from '../src/openings.ts'
 import { once } from 'node:events'
 import { createApp } from '../src/http.ts'
 import { createHash, randomBytes } from 'node:crypto'
@@ -307,4 +308,82 @@ export async function exerciseWorkspace(pool: Pool) {
   const current = await visible()
   assert.equal(current.length, 24)
   assert.ok(current.every((row) => row.digest === next.report.sha256))
+
+  const customer = await member('carry', 'Customer')
+  await pool.query("UPDATE genx.memberships SET denied='{}' WHERE company=$1 AND account=$2", [
+    company,
+    lead.id,
+  ])
+  const branches = []
+  for (const row of next.report.branches) {
+    const scope = [company, row.branch]
+    if (row.branch !== 'HQ')
+      for (const account of [customer.id, lead.id])
+        await pool.query('INSERT INTO genx.memberships(company,branch,account) VALUES($1,$2,$3)', [
+          ...scope,
+          account,
+        ])
+    await pool.query(
+      "INSERT INTO genx.tyre_groups(company,branch,id,name,visible) VALUES($1,$2,'G','Group',true)",
+      scope,
+    )
+    await pool.query(
+      "INSERT INTO genx.tyres(company,branch,id,group_id,slug,vehicle,profile) VALUES($1,$2,'P','G','product','Car','{}')",
+      scope,
+    )
+    const supplier = (
+      await pool.query(
+        "INSERT INTO genx.suppliers(company,branch,name,phone,email,address) VALUES($1,$2,'Vendor','','','') RETURNING id",
+        scope,
+      )
+    ).rows[0].id
+    const employee = (
+      await pool.query(
+        "INSERT INTO genx.employees(company,branch,code,name,joined,profile) VALUES($1,$2,'E','Employee','2026-01-01','{}') RETURNING id",
+        scope,
+      )
+    ).rows[0].id
+    branches.push({
+      branch: row.branch,
+      revision: row.revision,
+      totals: row.totals,
+      actor: lead.id,
+      products: { P: 'P' },
+      customers: { C: customer.id },
+      suppliers: { S: supplier },
+      employees: { E: employee },
+      locations: {},
+    })
+  }
+  const day = (
+    await pool.query(
+      'SELECT (now() AT TIME ZONE timezone)::date::text d FROM genx.branches WHERE company=$1',
+      [company],
+    )
+  ).rows[0].d
+  const plan = { company, digest: next.report.sha256, day, branches }
+  await assert.rejects(openings(pool, 'post', plan), /APPROVAL_REQUIRED/)
+  await assert.rejects(openings(pool, 'preview', { ...plan, branches: branches.slice(1) }), /BRANCH_SET/)
+  const bad = structuredClone(plan)
+  bad.branches[1]!.products.P = 'missing'
+  await assert.rejects(openings(pool, 'preview', bad), /PRODUCT_MAPPING/)
+  await openings(pool, 'preview', plan)
+  assert.equal((await pool.query('SELECT FROM genx.entries WHERE company=$1', [company])).rowCount, 0)
+  const run = () => openings(pool, 'post', plan, 'test-post')
+  const posted = await Promise.all([run(), run()])
+  assert.equal(posted.filter((x) => x.replay).length, 1)
+  assert.equal((await pool.query('SELECT FROM genx.units WHERE company=$1', [company])).rowCount, 6)
+  await assert.rejects(cutover(pool, company, replacement, next, 'rollback'), /NATIVE_POSTED/)
+  await assert.rejects(openings(pool, 'verify', { ...plan, branches: branches.slice(1) }), /PLAN_CHANGED/)
+  await openings(pool, 'verify', plan)
+  await assert.rejects(openings(pool, 'live', plan, 'test-post'), /SEPARATE_APPROVAL/)
+  await openings(pool, 'live', plan, 'test-live')
+  assert.equal((await run()).live, true)
+
+  await assert.rejects(pool.query('DELETE FROM genx.erp_cutovers'), /append only/)
+  await assert.rejects(pool.query('TRUNCATE genx.erp_cutovers'), /append only/)
+  // The disposable migration suite walks back to zero. Only its owner can remove this guard.
+  await pool.query(
+    'ALTER TABLE genx.erp_cutovers DISABLE TRIGGER protect_native; TRUNCATE genx.erp_cutovers; ALTER TABLE genx.erp_cutovers ENABLE TRIGGER protect_native',
+  )
 }

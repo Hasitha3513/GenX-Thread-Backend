@@ -99,6 +99,9 @@ export async function handleAccess(pool: Pool, key: Buffer, path: string, req: I
     await db.query('BEGIN')
     const user = await activeSession(db, key)
     const scope: Scope = [user.company, user.branch]
+    if (req.method !== 'GET' && (await db.query(
+      "SELECT FROM genx.erp_cutovers WHERE company=$1 HAVING count(*)=1", [user.company]
+    )).rowCount) throw new RequestError(423, 'CUTOVER_FROZEN')
     const permitted = permissions(user.role, user.denied, user.readOnly)
     const limits = { expense: Number(user.expense), purchase: Number(user.purchase),
       departments: user.departments, version: user.version }

@@ -129,6 +129,7 @@ type Line = ReturnType<typeof calculate> & {
 }
 export async function snapshot(ctx: Context, id: string, m: string, policy: Policy): Promise<Line> {
   const { db, scope, day } = ctx
+  ensure(!(await db.query('SELECT FROM genx.opening_payroll WHERE company=$1 AND branch=$2 AND employee=$3 AND period=$4', [...scope,id,m])).rowCount, 'ALREADY_PAID')
   ensure(m <= day.slice(0, 7), 'FUTURE_PAYROLL', 422)
   await unlocked(ctx, id, m, policy)
   const pending = await db.query(

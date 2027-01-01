@@ -80,7 +80,7 @@ const definitions: Record<string, Definition> = {
     amounts: ['gross'],
     sql: `SELECT i.id,i.day::text AS date,o.party AS customer,
  (i.document->>'balance')::bigint AS gross FROM genx.invoices i ${scoped} JOIN genx.orders o
- ON (o.company,o.branch,o.id)=(i.company,i.branch,i.sale) WHERE i.${inPeriod}`,
+ ON (o.company,o.branch,o.id)=(i.company,i.branch,i.sale) WHERE NOT (i.document ? 'opening') AND i.${inPeriod}`,
   },
   tyres: {
     grants: [...sales, 'stockRead'],
@@ -91,7 +91,7 @@ const definitions: Record<string, Definition> = {
  (SELECT sum(l.cost) FROM jsonb_array_elements(line->'units') u JOIN genx.lots l
  ON l.company=i.company AND l.branch=i.branch AND l.id=(u->>'lot')::uuid) AS cost
  FROM genx.invoices i ${scoped} CROSS JOIN LATERAL jsonb_array_elements(i.document->'lines') line
- WHERE i.${inPeriod}) sold GROUP BY sku`,
+ WHERE NOT (i.document ? 'opening') AND i.${inPeriod}) sold GROUP BY sku`,
   },
   customers: {
     grants: [...sales, 'customerDesk'],
@@ -101,7 +101,7 @@ const definitions: Record<string, Definition> = {
  sum((SELECT sum((l->>'qty')::int) FROM jsonb_array_elements(i.document->'lines') l)) AS units,
  sum((i.document->>'balance')::bigint) AS gross
  FROM genx.invoices i ${scoped} JOIN genx.orders o ON (o.company,o.branch,o.id)=(i.company,i.branch,i.sale)
- WHERE i.${inPeriod} GROUP BY o.party`,
+ WHERE NOT (i.document ? 'opening') AND i.${inPeriod} GROUP BY o.party`,
   },
   cash: {
     grants: finance,
@@ -169,7 +169,7 @@ const definitions: Record<string, Definition> = {
     sql: `
  SELECT p.id,${localDate}::text AS date,v.name AS supplier,p.status,p.total
  FROM genx.purchases p ${scoped} JOIN genx.suppliers v ON (v.company,v.branch,v.id)=(p.company,p.branch,p.supplier)
- WHERE ${localDate} ${windowDay} AND p.status<>'Cancelled'`,
+ WHERE ${localDate} ${windowDay} AND p.status<>'Cancelled' AND p.lines<>'[]'::jsonb`,
   },
   quotes: {
     grants: ['quotePrice', 'financeRead'],
@@ -180,7 +180,7 @@ const definitions: Record<string, Definition> = {
  WHEN q.valid_until<s.today THEN 'Expired' ELSE 'Open' END AS status,(q.snapshot->>'grand')::bigint AS quoted
  FROM genx.estimates q ${scoped} LEFT JOIN genx.orders o ON (o.company,o.branch,o.estimate)=(q.company,q.branch,q.id)
  LEFT JOIN genx.approvals a ON (a.company,a.branch,a.id)=(q.company,q.branch,q.approval)
- WHERE (q.snapshot->>'day')::date ${windowDay}`,
+ WHERE NOT (q.snapshot ? 'opening') AND (q.snapshot->>'day')::date ${windowDay}`,
   },
   returns: {
     grants: [...sales, 'resolveReturn'],
