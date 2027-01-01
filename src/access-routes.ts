@@ -1,3 +1,5 @@
+import { billingPath,billingRoutes,billingFields,subscriptionRequest,reportsEnabled } from './subscriptions.ts'
+import { changeSchema } from './subscription-schema.ts'
 import { readReport, reportPath, reportRoute } from './reports.ts'
 import {hrPath} from './hr.ts'
 import {returnPath} from './returns.ts'
@@ -11,6 +13,7 @@ import { actions, allowedNow, canReview, permissions } from './access.ts'
 import { readJson, RequestError } from './request.ts'
 
 export const accessRoutes = new Map([
+  ...billingRoutes,
   [reportRoute, 'GET'],
   ...inventoryRoutes,
   ...financeRoutes,
@@ -82,11 +85,13 @@ async function activeSession(db: PoolClient, key: Buffer) {
 
 export async function handleAccess(pool: Pool, key: Buffer, path: string, req: IncomingMessage, reply: Reply) {
   const route = path.split('/').at(-1)!
+  const billing = billingRoutes.has(path)
   const financial = financeRoutes.has(path) ? await financeInput(route,req) : null
   const command = inventoryRoutes.has(path) ? await inventoryInput(req) : null
   const options = management[path as keyof typeof management]
   const allowedFields = options?.fields ?? fields[route]
-  const input = !financial && allowedFields?.length ? await readJson(req, allowedFields) : {}
+  const bodyFields = billing && req.method === 'POST' ? billingFields : allowedFields
+  const input = !financial && bodyFields?.length ? await readJson(req, bodyFields) : {}
   const db = await pool.connect()
   try {
     await db.query('BEGIN')
@@ -110,11 +115,26 @@ export async function handleAccess(pool: Pool, key: Buffer, path: string, req: I
     if (!user.employed || (user.site && user.site !== user.assigned_site) ||
         (user.department && user.department !== user.assigned_department) ||
         !allowedNow(user, user.day, user.clock)) return await deny()
+    if (billing) {
+      const parsed = req.method === 'POST' ? changeSchema.safeParse(input) : null
+      if (parsed && !parsed.success) throw new RequestError(400, 'INVALID_BILLING_COMMAND')
+      const key = req.headers['idempotency-key']
+      try {
+        const result = await subscriptionRequest(
+          db, user, permitted, path, req.url ?? '', parsed?.data, typeof key === 'string' ? key : undefined, audit,
+        )
+        return await finish(200, result)
+      } catch (error) {
+        if (error instanceof RequestError && error.status === 403) return await deny()
+        throw error
+      }
+    }
     if (path === reportRoute) {
       const match = reportPath(req.url ?? '')
       const download = !!match?.[2]
       if (!match || match[1] !== user.branch || !permitted.includes('reportsRead') ||
           (download && !permitted.includes('exportReports'))) return await deny()
+      if (!(await reportsEnabled(db, user.company))) return await deny()
       try {
         const result = await readReport(db, user, req.url ?? '', download, permitted)
         await audit(download ? 'report_export' : 'report_view', result.details.type, result.details)

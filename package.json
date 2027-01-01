@@ -9,6 +9,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "node --watch --env-file-if-exists=.env src/main.ts",
+    "billing": "node --env-file-if-exists=.env dist/src/billing-operator.js",
     "workspace": "node --env-file-if-exists=.env dist/src/stage-workspace.js",
     "catalogue:import": "node --env-file-if-exists=.env dist/src/import-catalogue.js",
     "provision": "node --env-file-if-exists=.env dist/src/provision.js",

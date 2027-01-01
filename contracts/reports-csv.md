@@ -9,6 +9,8 @@ GET /api/v1/branches/HQ/reports.csv?type=sales&sort=gross&direction=desc&scope=a
 
 Managers receive `reportsRead` and `exportReports`. The existing access policy can deny either. Read-only membership removes export. The branch, active employee, access hours and underlying report actions are checked on every request. The [report definitions](../src/reports.ts) list the exact grants and projected fields for each type. Exports use the active session and carry no reusable download link.
 
+For enrolled companies the [Reports add-on](subscription-billing.md) also needs to be active at view and export time. Companies awaiting enrollment retain the original Phase 14 access rules.
+
 ## Review and export
 
 1. Request the JSON report with a required `type`. The grid returns columns, items, ids, count, totals, nextOffset, timezone, snapshot and snapshotAt. Monetary values use whole LKR. Totals include each additive field in the projection across the entire selection.

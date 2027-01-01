@@ -1,3 +1,4 @@
+import { billableRoles } from './subscription-schema.ts'
 import { z } from 'zod'
 import { ensure, type Context } from './stock.ts'
 import type { Policy } from './books.ts'
@@ -308,8 +309,8 @@ export async function hr(ctx: Context, name: string, data: unknown, policy: Poli
     ] as const) {
       if (!value) continue
       const matched = await db.query(
-        `SELECT 1 FROM genx.accounts a JOIN genx.memberships m ON m.company=a.company AND m.account=a.id WHERE a.company=$1 AND m.branch=$2 AND a.id=$3 AND a.role=$4 AND m.employed AND a.active FOR SHARE`,
-        [...scope, value, role],
+        `SELECT 1 FROM genx.accounts a JOIN genx.memberships m ON m.company=a.company AND m.account=a.id WHERE a.company=$1 AND m.branch=$2 AND a.id=$3 AND a.role=ANY($4::text[]) AND m.employed AND a.active FOR SHARE`,
+        [...scope, value, role === 'Employee' ? ['Employee', ...billableRoles] : [role]],
       )
       ensure(matched.rowCount, 'UNKNOWN_MEMBER', 404)
     }

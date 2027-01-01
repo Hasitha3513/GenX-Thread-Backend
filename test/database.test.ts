@@ -1,3 +1,4 @@
+import { exerciseBilling } from './subscription.ts'
 import { exerciseWorkspace } from './workspace.ts'
 import { exerciseFinance } from './finance.ts'
 import { exerciseInventory } from './inventory.ts'
@@ -27,7 +28,7 @@ test('isolated PostgreSQL bootstrap, concurrent replay, transactional failure an
   await Promise.all([migrate(pool, 'up'), migrate(pool, 'up')])
   await checkDatabase(pool)
   const applied = await pool.query('SELECT version FROM public.genx_migrations ORDER BY version')
-  assert.deepEqual(applied.rows, [{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }])
+  assert.deepEqual(applied.rows, [{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }])
   await t.test('company, branch and authentication HTTP journeys', () => exerciseAuth(pool))
   await t.test('branch policy, independent review and audit', () => exerciseAccess(pool))
   await migrate(pool, 'down')
@@ -48,11 +49,14 @@ test('isolated PostgreSQL bootstrap, concurrent replay, transactional failure an
   await migrate(pool, 'down')
   await migrate(pool, 'down')
   await migrate(pool, 'down')
+  await migrate(pool, 'down')
   await migrate(pool, 'up')
   assert.deepEqual(await postings(), before)
   await t.test('pricing, credit and ledger HTTP journeys', () => exerciseFinance(pool))
   await checkDatabase(pool)
   await t.test('workspace reconciliation, isolation and concurrent staging', () => exerciseWorkspace(pool))
+  await t.test('subscription authority, invoicing, payment evidence and report entitlement', () => exerciseBilling(pool))
+  await migrate(pool, 'down')
   await migrate(pool, 'down')
   await migrate(pool, 'down')
   await migrate(pool, 'down')

@@ -20,7 +20,7 @@ export function allowedNow(policy: Window, date: string, clock: string) {
 }
 
 export const actions = [
-  'reportsRead', 'exportReports',
+  'reportsRead', 'exportReports', 'ownSubscription', 'paySubscription',
   'staffRead','ownStaff','payRead','manageEmployees','attendance','payRules','approveLeave','ownLeave','payItems','paySalaries','preparePayroll','approvePayroll','viewMember','editMember','manageRewards','customerDesk','runStop','viewStops','assignAgent','agentBooks','requestReturn','resolveReturn','makeRefund','viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','manageAccess', 'setLimits', 'Expense', 'Purchase', 'Margin', 'Discount', 'review', 'audit', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock', 'controlStock', 'matchBill','financeRead','quotePrice','creditRead','makeJournal','checkJournal','setPricing','setCredit','lockBooks','holdCredit']
 const grants = new Map([
   ['Manager', actions],
@@ -28,7 +28,7 @@ const grants = new Map([
   ['Agent',['runStop','viewStops']],
   ['HR',['staffRead','manageEmployees','attendance','approveLeave','payItems','payRead']],
   ['Employee',['ownStaff','ownLeave']],
-  ['Accounts', ['staffRead','payItems','paySalaries','preparePayroll','payRead','customerDesk','agentBooks','viewStops','makeRefund','viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','financeRead','quotePrice','creditRead','makeJournal','setCredit','Expense', 'review', 'purchaseRead', 'matchBill']],
+  ['Accounts', ['paySubscription','staffRead','payItems','paySalaries','preparePayroll','payRead','customerDesk','agentBooks','viewStops','makeRefund','viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','financeRead','quotePrice','creditRead','makeJournal','setCredit','Expense', 'review', 'purchaseRead', 'matchBill']],
   ['Inventory', ['Purchase', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock']],
   ['Sales', ['customerDesk','assignAgent','viewStops','requestReturn','receivePayment','viewSales','issueInvoice','quotePrice','creditRead','holdCredit','Margin', 'Discount', 'catalogueRead', 'checkAvailability']],
 ])

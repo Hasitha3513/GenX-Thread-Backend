@@ -226,3 +226,7 @@ Apply migration 13 before starting the backend. Follow the [workspace staging gu
 ## Reports and CSV exports
 
 [Phase 14 reporting API](contracts/reports-csv.md) covers branch reports, authorized row selection, snapshot checks, totals and spreadsheet-safe CSV downloads. It uses the existing migration 13 database.
+
+## Subscription and billing
+
+Apply migration 14 and follow the [Phase 15 operator and API guide](contracts/subscription-billing.md). A trusted operator enrolls the company and identifies its two head-office accounts. The sandbox uses synthetic receipts. Manual agreements require independent reconciliation. SaaS billing uses LKR minor units.
