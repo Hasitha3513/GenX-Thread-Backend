@@ -230,3 +230,7 @@ Apply migration 13 before starting the backend. Follow the [workspace staging gu
 ## Subscription and billing
 
 Apply migration 14 and follow the [Phase 15 operator and API guide](contracts/subscription-billing.md). A trusted operator enrolls the company and identifies its two head-office accounts. The sandbox uses synthetic receipts. Manual agreements require independent reconciliation. SaaS billing uses LKR minor units.
+
+## Workspace cutover and reconciliation
+
+Apply migration 15. The [cutover runbook](contracts/workspace-cutover.md) describes final source checks, atomic opening-register activation, post-import verification and rollback. The operator command defaults to no action without an explicit operation.

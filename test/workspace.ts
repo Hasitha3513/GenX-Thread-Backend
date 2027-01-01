@@ -1,3 +1,7 @@
+import { once } from 'node:events'
+import { createApp } from '../src/http.ts'
+import { createHash, randomBytes } from 'node:crypto'
+import { cutover, branchReconciliation } from '../src/cutover.ts'
 import { test } from 'node:test'
 import type { Pool } from 'pg'
 import assert from 'node:assert/strict'
@@ -190,4 +194,117 @@ export async function exerciseWorkspace(pool: Pool) {
     (await pool.query('SELECT * FROM genx.workspace_imports WHERE company=$1', [company])).rowCount,
     2,
   )
+  const older = bytes({ ...branch(), revision: 1, branches: [{ ...branch(), branchId: 'B1' }] })
+  const olderReview = { company, report: previewWorkspace(older).report }
+  await stageWorkspace(pool, company, older, olderReview)
+  await assert.rejects(cutover(pool, company, older, olderReview, 'activate'), /NEWER_REVISION_STAGED/)
+  const release = (op: 'activate' | 'verify' | 'rollback') => cutover(pool, company, raw, review, op)
+  await assert.rejects(release('verify'), /NOT_ACTIVATED/)
+  await assert.rejects(
+    cutover(pool, company, isolated, { company, report: reviewed }, 'activate'),
+    /UNRECONCILED/,
+  )
+  await assert.rejects(cutover(pool, company, raw, edited, 'activate'), /REVIEW_CHANGED/)
+  const visible = async () =>
+    (await pool.query('SELECT * FROM genx.current_workspace WHERE company=$1', [company])).rows
+  const doc = rows.find((r) => r.branch === 'HQ' && r.collection === 'docs' && r.legacy === 'D')
+  const amend = (links: object) =>
+    pool.query('UPDATE genx.workspace_records SET links=$2 WHERE target=$1', [doc.target, links])
+  await amend({})
+  await assert.rejects(release('activate'), /LINK_CHANGED/)
+  await amend(doc.links)
+  assert.equal((await visible()).length, 0)
+  const concurrent = await Promise.all([release('activate'), release('activate')])
+  assert.equal(concurrent.filter((r) => !r.replay).length, 1)
+  assert.equal((await visible()).length, 24)
+  assert.deepEqual((await release('verify')).branches[0]!.totals, home.totals)
+  async function member(name: string, role: string) {
+    const branch = 'HQ'
+    const token = randomBytes(32).toString('base64url')
+    const { rows } = await pool.query(
+      `INSERT INTO genx.accounts(company,name,role,username,password_hash)
+      VALUES ($1,$2,$3,$2,'fixture') RETURNING id`,
+      [company, name, role],
+    )
+    const id = rows[0].id
+    await pool.query('INSERT INTO genx.memberships(company,account,branch) VALUES ($1,$2,$3)', [
+      company,
+      id,
+      branch,
+    ])
+    await pool.query('INSERT INTO genx.sessions(company,account,branch,digest) VALUES ($1,$2,$3,$4)', [
+      company,
+      id,
+      branch,
+      createHash('sha256').update(token).digest(),
+    ])
+    return { id, token }
+  }
+  const lead = await member('approver', 'Manager')
+  const clerk = await member('clerk', 'Accounts')
+  const server = createApp(
+    async () => {},
+    () => {},
+    { pool, store: company },
+  )
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const base = 'http://127.0.0.1:' + address.port + '/api/v1/'
+    async function call(actor: { token: string }, path: string, status: number) {
+      const response = await fetch(base + path, { headers: { Authorization: 'Bearer ' + actor.token } })
+      const json = await response.json()
+      assert.equal(response.status, status, JSON.stringify(json))
+      return json
+    }
+    const path = 'workspace/reconciliation'
+    const result = await call(lead, path, 200)
+    assert.equal(result.branch, 'HQ')
+    assert.equal(result.count, 12)
+    assert.equal(result.reconciled, true)
+    assert.deepEqual(result.balances, home.totals)
+    assert.ok(!('payload' in result))
+    await call(lead, path + '?branch=B1', 400)
+    await call(clerk, path, 403)
+    await pool.query(
+      "UPDATE genx.memberships SET denied=ARRAY['financeRead'] WHERE company=$1 AND account=$2",
+      [company, lead.id],
+    )
+    await call(lead, path, 403)
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+  const db = await pool.connect()
+  try {
+    const summary = await branchReconciliation(db, [company, 'B1'])
+    assert.equal(summary.reconciled, true)
+    assert.equal(summary.count, 12)
+    assert.deepEqual(summary.balances, home.totals)
+    assert.deepEqual(await branchReconciliation(db, ['OTHER', 'HQ']), { active: false })
+  } finally {
+    db.release()
+  }
+  await assert.rejects(pool.query('DELETE FROM genx.workspace_openings'), /append only/)
+  assert.equal((await release('rollback')).enabled, false)
+  assert.equal((await visible()).length, 0)
+  assert.equal((await release('rollback')).replay, true)
+  await assert.rejects(release('activate'), /RELEASE_LOCKED/)
+  assert.equal(
+    (await pool.query('SELECT action FROM genx.cutover_history WHERE company=$1', [company])).rowCount,
+    2,
+  )
+  const replacement = bytes({
+    ...branch(),
+    revision: 3,
+    branches: [{ ...branch(), branchId: 'B1', revision: 3 }],
+  })
+  const next = { company, report: previewWorkspace(replacement).report }
+  await stageWorkspace(pool, company, replacement, next)
+  await cutover(pool, company, replacement, next, 'activate')
+  await assert.rejects(release('rollback'), /WRONG_RELEASE/)
+  const current = await visible()
+  assert.equal(current.length, 24)
+  assert.ok(current.every((row) => row.digest === next.report.sha256))
 }

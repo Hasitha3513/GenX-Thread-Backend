@@ -1,3 +1,4 @@
+import { cutover } from './cutover.ts'
 import { readFile, stat } from 'node:fs/promises'
 import { databaseUrl } from './config.ts'
 import { Pool } from 'pg'
@@ -9,7 +10,10 @@ async function main() {
   if (
     !path ||
     extra.length ||
-    !((action === 'preview' && company && !review) || (action === 'stage' && company && review))
+    !(
+      (action === 'preview' && company && !review) ||
+      (['stage', 'activate', 'rollback', 'verify'].includes(action ?? '') && company && review)
+    )
   )
     throw Error('INVALID_ARGUMENTS')
   if ((await stat(path)).size > 32_000_000) throw Error('EXPORT_TOO_LARGE')
@@ -20,10 +24,12 @@ async function main() {
     connectionString: databaseUrl(process.env.DATABASE_URL),
     max: 1,
     connectionTimeoutMillis: 5000,
-    application_name: 'workspace-staging',
+    application_name: 'workspace-' + action,
   })
   try {
     await checkDatabase(pool)
+    if (action === 'activate' || action === 'verify' || action === 'rollback')
+      return await cutover(pool, company!, raw, approved, action)
     return await stageWorkspace(pool, company!, raw, approved)
   } finally {
     await pool.end()

@@ -1,3 +1,4 @@
+import { branchReconciliation } from './cutover.ts'
 import { billingPath,billingRoutes,billingFields,subscriptionRequest,reportsEnabled } from './subscriptions.ts'
 import { changeSchema } from './subscription-schema.ts'
 import { readReport, reportPath, reportRoute } from './reports.ts'
@@ -25,6 +26,7 @@ export const accessRoutes = new Map([
   ['/api/v1/approvals', 'GET'],
   ['/api/v1/approvals/request', 'POST'],
   ['/api/v1/approvals/review', 'POST'],
+  ['/api/v1/workspace/reconciliation', 'GET'],
   ['/api/v1/audit', 'GET'],
 ])
 
@@ -216,6 +218,14 @@ export async function handleAccess(pool: Pool, key: Buffer, path: string, req: I
       if (!changed.rowCount) throw new RequestError(409, 'STALE_POLICY')
       await audit('limits_changed', user.branch, input)
       return await finish(200, changed.rows[0])
+    }
+    if (path === '/api/v1/workspace/reconciliation') {
+      const required = ['audit', 'financeRead', 'stockRead', 'payRead', 'creditRead', 'purchaseRead']
+      if (user.role !== 'Manager' || !required.every(grant => permitted.includes(grant))) return await deny()
+      if (req.url?.includes('?')) throw new RequestError(400, 'NO_CUTOVER_FILTERS')
+      const summary = await branchReconciliation(db, scope)
+      await audit('workspace_reconciliation', user.branch, { active: summary.active })
+      return await finish(200, summary)
     }
     if (route === 'audit') {
       if (!permitted.includes('audit')) return await deny()

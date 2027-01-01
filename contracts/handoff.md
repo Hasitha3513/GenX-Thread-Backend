@@ -50,7 +50,7 @@ See the [Phase 14 reporting API](reports-csv.md) for branch views and CSV downlo
 
 1. Use an authorized export from a disposable profile first. Preserve original bytes privately. Run `python3 preview.py workspace.json` on the exported workspace only. The read-only check reports a digest, branch revisions, counts and fields needing review. Duplicate IDs within a collection, nested branches, malformed lists and invalid revisions block the preview.
 2. Run the [Phase 13 staging importer](workspace-staging.md). Review branch balances, conflicts, quarantined collections and explicit exclusions before cutover.
-3. Pause writes for the final export. Recheck digest and revisions. Import once per company and source digest in a transaction. Suppress notifications and external payment effects during import. Compare post-import balances and counts before enabling live reads.
+3. Follow the [Phase 16 cutover runbook](workspace-cutover.md). Pause writes for the final export. Recheck digest and revisions. Import once per company and source digest in a transaction. Suppress notifications and external payment effects during import. Compare post-import balances and counts before enabling live reads.
 4. Preserve the previous build and original browser backup. If validation fails, roll back staging and retain the source. After live writes start, capture and reconcile those writes before switching providers. Resolve pending offline receipts individually.
 
 Run `python3 -B -m unittest test_preview` in contracts for synthetic checks. The preview covers workspace structure and duplicate IDs.
