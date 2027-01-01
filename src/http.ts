@@ -16,7 +16,8 @@ export function createApp(check: () => Promise<void>, log: (line: string) => voi
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Content-Type', 'application/json')
     const path = req.url?.split('?')[0] ?? ''
-    const route = returnPath(path)?.route ?? orderPath(path)?.route ?? inventoryPath(path,req.method)?.route ?? publicRoute(path) ?? (path === '/health/live' || path === '/health/ready' || api?.routes.has(path) ? path : 'unknown')
+    const memberRoute=/^\/api\/v1\/me\/(orders|invoices|requests|returns|quotes)\/[a-f0-9-]{36}$/.exec(path)
+    const route = memberRoute ? '/api/v1/me/'+memberRoute[1] : returnPath(path)?.route ?? orderPath(path)?.route ?? inventoryPath(path,req.method)?.route ?? publicRoute(path) ?? (path === '/health/live' || path === '/health/ready' || api?.routes.has(path) ? path : 'unknown')
     res.once('finish', () => log(JSON.stringify({
       event: 'request', requestId, route, method: req.method, status: res.statusCode,
       durationMs: Math.round(performance.now() - started),

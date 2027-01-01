@@ -1,3 +1,5 @@
+import { reconcile } from './loyalty.ts'
+import { memberInputs, memberReads, changeMember, memberReport } from './customers.ts'
 import { deliveryInputs, deliveryReport, deliver } from './delivery.ts'
 import { returnInputs, handleReturn, listReturns, returnPath } from './returns.ts'
 import { paymentInputs, pay, paymentReport } from './payments.ts'
@@ -10,6 +12,8 @@ import { availableCredit, commercial, commercialInputs } from './quotes.ts'
 import { bookInputs, books, changeBooks, manualAccounts, settings } from './books.ts'
 
 const writes = {
+  cancelOrder: salesInputs.cancel,
+  ...memberInputs,
   ...commercialInputs,
   ...bookInputs,
   ...salesInputs,
@@ -22,6 +26,12 @@ const grants: Record<keyof typeof writes, string> = {
   receipt: 'receivePayment',
   settle: 'settlePayment',
   closeCash: 'settlePayment',
+  cancelOrder: 'editMember',
+  saveProfile: 'editMember',
+  contactShop: 'editMember',
+  replyRequest: 'customerDesk',
+  rewardPlan: 'manageRewards',
+  awardPoints: 'manageRewards',
   assign: 'assignAgent',
   accept: 'runStop',
   prepare: 'runStop',
@@ -54,6 +64,7 @@ const grants: Record<keyof typeof writes, string> = {
   release: 'setCredit',
 }
 const reads = new Map([
+  ...memberReads,
   ['paymentHistory', 'financeRead'],
   ['statement', 'financeRead'],
   ['payables', 'financeRead'],
@@ -80,13 +91,35 @@ const reads = new Map([
 ])
 const prefix = '/api/v1/finance/'
 export const financeRoutes = new Map<string, string>()
+financeRoutes.set('/api/v1/me/quotes', 'GET')
 financeRoutes.set('/api/v1/me/stops', 'GET')
+for (const name of [
+  'orders',
+  'invoices',
+  'balances',
+  'payments',
+  'returns',
+  'profile',
+  'statements',
+  'requests',
+  'rewards',
+])
+  financeRoutes.set('/api/v1/me/' + name, 'GET')
 for (const name of reads.keys()) financeRoutes.set(prefix + name, 'GET')
 for (const name of Object.keys(writes)) financeRoutes.set(prefix + name, 'POST')
 
 type Audit = (action: string, target: string, details: object) => Promise<void>
 export async function financeInput(name: string, req: IncomingMessage) {
   const query = new URLSearchParams(req.url?.split('?')[1])
+  const ownerPath = req.url?.split('?')[0] ?? ''
+  if (ownerPath === '/api/v1/me/quotes' || ownerPath.startsWith('/api/v1/me/quotes/')) name = 'myQuotes'
+  const item = /^\/api\/v1\/me\/(orders|invoices|requests|returns|quotes)\/([a-f0-9-]{36})$/.exec(
+    req.url?.split('?')[0] ?? '',
+  )
+  if (item) {
+    ensure(!query.size, 'INVALID_FILTER', 400)
+    query.set('id', item[2]!)
+  }
   if (reads.has(name)) return { name, query, grant: reads.get(name)!, write: null }
   const op = name as keyof typeof writes
   const schema = writes[op]
@@ -106,6 +139,7 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
   const { db, scope, actor, role } = ctx
   const { name, query, write } = req
   if (!write) {
+    if (memberReads.has(name)) return memberReport(ctx, name, query)
     if (['stops', 'earnings', 'dispatchQueue', 'deliveryHistory', 'settlements'].includes(name))
       return deliveryReport(ctx, name, query)
     if (name === 'returns') return listReturns(ctx, query)
@@ -156,8 +190,8 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
   }
   const { data, key } = write
   if (name === 'preview') {
-    const { lines, grand, charges, reason } = await sell(ctx, name, data, await settings(ctx))
-    return { lines, grand, charges, reason }
+    const { lines, grand, charges, reason, benefits } = await sell(ctx, name, data, await settings(ctx))
+    return { lines, grand, charges, reason, benefits }
   }
   if (name === 'allocation') return commercial(ctx, name, data, await settings(ctx))
   const command = { name, data }
@@ -172,32 +206,35 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
     return previous.rows[0].response
   }
   const policy = await settings(ctx)
-  const result = Object.hasOwn(deliveryInputs, name)
-    ? await deliver(ctx, name, data, policy)
-    : Object.hasOwn(returnInputs, name)
-      ? await handleReturn(ctx, name, data, policy)
-      : Object.hasOwn(paymentInputs, name)
-        ? await pay(ctx, name, data, policy)
-        : Object.hasOwn(salesInputs, name)
-          ? await sell(ctx, name, data, policy)
-          : Object.hasOwn(bookInputs, name)
-            ? await changeBooks(ctx, name, data, policy)
-            : await commercial(ctx, name, data, policy)
-  await audit(
-    'finance_' + name,
-    result.id,
-    Object.hasOwn(deliveryInputs, name)
-      ? { state: result.state, version: result.version, amount: result.amount }
+  if (name === 'cancelOrder') ensure(role === 'Customer', 'CUSTOMER_ONLY', 403)
+  const operation = name === 'cancelOrder' ? 'cancel' : name
+  const handler = Object.hasOwn(memberInputs, name)
+    ? changeMember
+    : Object.hasOwn(deliveryInputs, name)
+      ? deliver
       : Object.hasOwn(returnInputs, name)
-        ? { status: result.status, version: result.version }
+        ? handleReturn
         : Object.hasOwn(paymentInputs, name)
-          ? { method: result.method, amount: result.amount, version: result.version }
-          : name === 'checkout'
-            ? { total: result.total }
-            : name === 'quote'
-              ? { total: result.grand, approval: result.approval }
-              : data,
-  )
+          ? pay
+          : Object.hasOwn(salesInputs, operation)
+            ? sell
+            : Object.hasOwn(bookInputs, name)
+              ? changeBooks
+              : commercial
+  const result = await handler(ctx, operation, data, policy)
+  await reconcile(ctx, operation, result)
+  // Keep personal contact information, messages and payment references out of the audit log.
+  function auditDetails() {
+    if (handler === changeMember || name === 'cancelOrder')
+      return { version: result.version, amount: result.amount }
+    if (handler === deliver) return { state: result.state, version: result.version, amount: result.amount }
+    if (handler === handleReturn) return { status: result.status, version: result.version }
+    if (handler === pay) return { method: result.method, amount: result.amount, version: result.version }
+    if (name === 'checkout') return { total: result.total }
+    if (name === 'quote') return { total: result.grand, approval: result.approval }
+    return data
+  }
+  await audit('finance_' + name, result.id, auditDetails())
   await db.query(
     `INSERT INTO genx.finance_commands(company,branch,actor,key,command,response)
     VALUES ($1,$2,$3,$4,$5,$6)`,

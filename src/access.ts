@@ -19,14 +19,14 @@ export function allowedNow(policy: Window, date: string, clock: string) {
   return policy.days.includes(weekday)
 }
 
-export const actions = ['runStop','viewStops','assignAgent','agentBooks','requestReturn','resolveReturn','makeRefund','viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','manageAccess', 'setLimits', 'Expense', 'Purchase', 'Margin', 'Discount', 'review', 'audit', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock', 'controlStock', 'matchBill','financeRead','quotePrice','creditRead','makeJournal','checkJournal','setPricing','setCredit','lockBooks','holdCredit']
+export const actions = ['viewMember','editMember','manageRewards','customerDesk','runStop','viewStops','assignAgent','agentBooks','requestReturn','resolveReturn','makeRefund','viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','manageAccess', 'setLimits', 'Expense', 'Purchase', 'Margin', 'Discount', 'review', 'audit', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock', 'controlStock', 'matchBill','financeRead','quotePrice','creditRead','makeJournal','checkJournal','setPricing','setCredit','lockBooks','holdCredit']
 const grants = new Map([
   ['Manager', actions],
-  ['Customer',['viewPayments','checkout','viewSales']],
+  ['Customer',['viewMember','editMember','viewPayments','checkout','viewSales']],
   ['Agent',['runStop','viewStops']],
-  ['Accounts', ['agentBooks','viewStops','makeRefund','viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','financeRead','quotePrice','creditRead','makeJournal','setCredit','Expense', 'review', 'purchaseRead', 'matchBill']],
+  ['Accounts', ['customerDesk','agentBooks','viewStops','makeRefund','viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','financeRead','quotePrice','creditRead','makeJournal','setCredit','Expense', 'review', 'purchaseRead', 'matchBill']],
   ['Inventory', ['Purchase', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock']],
-  ['Sales', ['assignAgent','viewStops','requestReturn','receivePayment','viewSales','issueInvoice','quotePrice','creditRead','holdCredit','Margin', 'Discount', 'catalogueRead', 'checkAvailability']],
+  ['Sales', ['customerDesk','assignAgent','viewStops','requestReturn','receivePayment','viewSales','issueInvoice','quotePrice','creditRead','holdCredit','Margin', 'Discount', 'catalogueRead', 'checkAvailability']],
 ])
 
 export function permissions(role: string, denied: string[], readOnly: boolean) {

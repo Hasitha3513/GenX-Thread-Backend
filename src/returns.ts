@@ -58,10 +58,10 @@ export const returnInputs={
 export async function listReturns(ctx:Context,query:URLSearchParams){
  const id=query.get('id'),invoice=query.get('invoice')
  ensure(!query.size||(query.size===1&&z.uuid().safeParse(id??invoice).success),'INVALID_FILTER',400)
- const result=await ctx.db.query(`SELECT r.id,r.invoice,r.sku,r.qty,r.reason,r.requested::text,r.status,r.restock,
+ const result=await ctx.db.query(`SELECT r.id,r.invoice,r.sku,r.qty,CASE WHEN $5 THEN r.reason END AS reason,r.requested::text,r.status,r.restock,
  r.decided::text,r.credit::float8 AS credit,r.refund::float8 AS refund,f.id AS payment,
  CASE WHEN f.id IS NOT NULL THEN 3 WHEN r.status='pending' THEN 1 ELSE 2 END AS version,
- r.details-'cost' AS details
+ CASE WHEN $5 THEN r.details-'cost' ELSE r.details-'cost'-'allocations'-'units' END AS details
  FROM genx.returns r LEFT JOIN genx.refunds f ON (r.company,r.branch,r.id)=(f.company,f.branch,f.request)
  JOIN genx.invoices i ON (r.company,r.branch,r.invoice)=(i.company,i.branch,i.id)
  JOIN genx.orders o ON (i.company,i.branch,i.sale)=(o.company,o.branch,o.id)

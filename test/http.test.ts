@@ -1,3 +1,4 @@
+import { wallet } from '../src/loyalty.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { once } from 'node:events'
@@ -57,4 +58,51 @@ test('Google sign-in accepts only correctly signed, unexpired ID tokens for this
   await assert.rejects(verify(await issue('expected', '-1m')))
   await assert.rejects(verify(await issue('expected', '5m', 'https://example.org')))
   await assert.rejects(verify('invalid'))
+})
+
+test('cancelled rewards keep grant expiry and a return can leave points owing', () => {
+  const plan = {
+    active: true,
+    minimum: 1,
+    unit: 100,
+    cap: 20,
+    silver: 100,
+    gold: 300,
+    silverBonus: 25,
+    goldBonus: 50,
+    freeDelivery: true,
+  }
+  const day = '2026-05-01'
+  const sale = 'order'
+  const event = { day, sale: null, expires: null, reminder: null }
+  const entries = [
+    { ...event, kind: 'Award', points: 100, expires: '2026-06-01' },
+    { ...event, kind: 'Award', points: 50, expires: '2026-05-02' },
+    { ...event, kind: 'Earned', sale, points: 300 },
+    { ...event, kind: 'Redeemed', sale, points: -80 },
+  ]
+  const active = wallet(entries, plan, '2026-05-02')
+  assert.equal(active.balance, 370)
+  assert.equal(active.tier, 'Gold')
+  assert.equal(active.free, true)
+  const later = '2026-05-05'
+  const restored = wallet(
+    [...entries, { ...event, day: later, kind: 'Restored', points: 80, sale }],
+    plan,
+    later,
+  )
+  assert.equal(restored.balance, 400)
+  assert.equal(restored.lifetime, 300)
+  assert.equal(
+    wallet(
+      [
+        ...entries,
+        { ...event, kind: 'Redeemed', points: -280, sale: 'next' },
+        { ...event, kind: 'Adjustment', points: -300, sale },
+      ],
+      plan,
+      later,
+    ).balance,
+    -210,
+  )
 })

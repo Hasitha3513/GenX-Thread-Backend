@@ -224,6 +224,50 @@ export async function exerciseFinance(pool: Pool) {
     assert.ok(!('cost' in preview.lines[0]))
     await api(buyer, 'checkout', 409, { ...checkout, expectedTotal: 1 })
     await api(buyer, 'branches/OTHER/orders', 403, checkout)
+    const second = await account('Customer')
+    const profile = {
+      version: 0,
+      contact: 'Test Member',
+      phone: '077 000 0071',
+      address: 'Lake Street',
+      consent: true,
+    }
+    assert.equal((await api(buyer, 'me/profile')).version, 0)
+    await api(buyer, 'saveProfile', 200, profile, 'own-profile')
+    await api(buyer, 'saveProfile', 409, profile)
+    await api(buyer, 'saveProfile', 400, { ...profile, party: second.id })
+    assert.equal((await api(buyer, 'me/profile')).contact, profile.contact)
+    assert.equal((await api(second, 'me/profile')).address, '')
+    await api(buyer, 'me/rewards?party=' + second.id, 400)
+    await api(buyer, 'me/statements?party=' + second.id, 400)
+    await api(buyer, 'customers', 403)
+    await api(buyer, 'rewardSettings', 403)
+    await api(buyer, 'customerStatement?party=' + party, 403)
+    assert.equal((await api(sales, 'customers?party=' + party)).items.length, 1)
+    assert.equal((await api(remote, 'customers?party=' + party)).items.length, 0)
+    const planResult = await api(lead, 'rewardSettings')
+    assert.equal(planResult.plan.cap, 20)
+    const promo = { party, points: 150, note: 'Opening offer', expires: day }
+    await api(sales, 'awardPoints', 403, promo)
+    await api(lead, 'awardPoints', 200, promo, 'opening-points')
+    await api(lead, 'awardPoints', 200, promo, 'opening-points')
+    assert.equal((await api(buyer, 'me/rewards')).balance, 150)
+    assert.equal((await api(buyer, 'me/rewards')).lifetime, 0)
+    await api(buyer, 'preview', 422, {
+      lines: checkout.lines.map(({ id, qty }) => ({ id, qty })),
+      redeem: 99,
+    })
+    const discounted = { ...checkout, redeem: 100, expectedTotal: 4000 }
+    const parallel = await Promise.all([1, 2].map(() => api(buyer, 'checkout', [201, 422], discounted)))
+    assert.deepEqual(parallel.map((r) => r.http).sort(), [201, 422])
+    assert.equal((await api(buyer, 'me/rewards')).balance, 50)
+    const cancellable = { id: parallel.find((r) => r.http === 201).id, version: 1, reason: 'Replace order' }
+    await api(second, 'cancelOrder', 404, cancellable)
+    await api(buyer, 'cancelOrder', 200, cancellable)
+    await api(buyer, 'cancelOrder', 409, cancellable)
+    assert.equal((await api(buyer, 'me/rewards')).balance, 150)
+    await api(buyer, 'checkout', 409, { ...discounted, expectedTotal: 3999 })
+    assert.equal((await api(buyer, 'me/rewards')).balance, 150)
     const order = await api(buyer, 'branches/HQ/orders', 201, checkout, 'pickup-order')
     assert.equal((await api(buyer, 'checkout', 201, checkout, 'pickup-order')).id, order.id)
     const ref = { id: order.id, version: 1 }
@@ -286,8 +330,9 @@ export async function exerciseFinance(pool: Pool) {
     await api(sales, 'ready', 409, { id: heldOrder.id, version: 1 })
     await api(sales, 'cancel', 200, { id: heldOrder.id, version: 1, reason: 'Expired' })
     await api(lead, 'policy', 200, { version: 4, rules: [], marginBps: 9900 })
-    const pending = await api(buyer, 'checkout', 201, checkout)
+    const pending = await api(buyer, 'checkout', 201, discounted)
     assert.equal(pending.status, 'pending_review')
+    assert.equal((await api(buyer, 'me/rewards')).balance, 150)
     const reviewOrder = { id: pending.id, version: 1 }
     await api(sales, 'ready', 409, reviewOrder)
     const request = await pool.query(
@@ -301,7 +346,9 @@ export async function exerciseFinance(pool: Pool) {
       note: 'Clearance',
     })
     await api(sales, 'ready', 200, reviewOrder)
+    assert.equal((await api(buyer, 'me/rewards')).balance, 50)
     await api(sales, 'cancel', 200, { id: pending.id, version: 2, reason: 'Cancelled' })
+    assert.equal((await api(buyer, 'me/rewards')).balance, 150)
     const receipt = { invoice: posted.invoice, amount: 1500, expectedAvailable: 4100, method: 'Cash' }
     await api(buyer, 'receipt', 403, receipt)
     await api(remote, 'receipt', 409, receipt)
@@ -325,14 +372,17 @@ export async function exerciseFinance(pool: Pool) {
     await api(buyer, 'statement', 403)
     await api(sales, 'receipt', 403, cheque)
     await api(sales, 'receipt', 409, { ...receipt, expectedAvailable: 2600 })
+    assert.equal((await api(buyer, 'me/rewards')).lifetime, 0)
     const clear = { id: pendingCheque.id, version: 1, decision: 'Clear', note: 'Bank confirmed' }
     await api(clerk, 'settle', 403, clear)
     assert.equal((await api(lead, 'settle', 200, clear)).balance, 0)
+    assert.equal((await api(buyer, 'me/rewards')).lifetime, 41)
     await api(lead, 'settle', 409, clear)
     assert.equal((await api(clerk, 'credit?party=' + party)).used, 0)
     assert.equal((await api(buyer, 'invoices?id=' + posted.invoice)).balance, 0)
     await api(lead, 'settle', 200, { ...clear, version: 2, decision: 'Reverse', note: 'Bank correction' })
     assert.equal((await api(clerk, 'credit?party=' + party)).used, 2600)
+    assert.equal((await api(buyer, 'me/rewards')).lifetime, 0)
     const transfer = { ...cheque, method: 'Bank transfer', reference: 'TX-12' }
     await api(clerk, 'receipt', 200, transfer)
     await api(clerk, 'receipt', 409, { ...transfer, invoice: issued.invoice, expectedAvailable: 4100 })
@@ -553,6 +603,60 @@ export async function exerciseFinance(pool: Pool) {
     const rejection = await api(lead, 'returns?id=' + firstRequest.id)
     assert.equal(rejection.status, 'pending')
 
+    assert.equal((await api(buyer, 'me/orders/' + order.id)).invoice, issued.invoice)
+    await api(second, 'me/orders/' + order.id, 404)
+    await api(second, 'me/invoices/' + issued.invoice, 404)
+    await api(buyer, 'me/orders/' + order.id + '?id=' + order.id, 400)
+    const ownedQuote = await api(buyer, 'me/quotes/' + quoted.id)
+    assert.equal(ownedQuote.lines[0].price, 4100)
+    assert.ok(!('cost' in ownedQuote.lines[0]))
+    await api(second, 'me/quotes/' + quoted.id, 404)
+    await api(lead, 'me/orders', 403)
+    const ticket = { order: order.id, kind: 'Billing', message: 'Please verify the invoice.' }
+    await api(second, 'contactShop', 409, ticket)
+    const ticketRow = await api(buyer, 'contactShop', 200, ticket)
+    await api(buyer, 'contactShop', 409, ticket)
+    await api(second, 'me/requests?id=' + ticketRow.id, 404)
+    const answer = { id: ticketRow.id, version: 1, reply: 'Invoice verified' }
+    await api(buyer, 'replyRequest', 403, answer)
+    await api(sales, 'replyRequest', 200, answer)
+    await api(sales, 'replyRequest', 409, answer)
+    assert.equal((await api(buyer, 'me/requests?id=' + ticketRow.id)).reply, answer.reply)
+    assert.equal((await api(buyer, 'me/statements')).closing, 4100)
+    assert.equal((await api(second, 'me/statements')).closing, 0)
+    const report = await api(clerk, 'customerStatement?party=' + party)
+    assert.equal(report.debit - report.credit, 4100)
+    const summaryBefore = await api(buyer, 'me/rewards')
+    assert.equal(summaryBefore.lifetime, 82)
+    assert.equal(summaryBefore.balance, 232)
+    const updatedPlan = {
+      version: 0,
+      plan: { ...planResult.plan, silver: 80, gold: 100 },
+      statements: { ...planResult.statements, customer: false },
+    }
+    await api(lead, 'rewardPlan', 200, updatedPlan)
+    await api(lead, 'rewardPlan', 409, updatedPlan)
+    await api(buyer, 'me/statements', 403)
+    assert.equal((await api(buyer, 'me/rewards')).tier, 'Silver')
+    assert.equal((await api(second, 'me/rewards')).balance, 0)
+    const goldPromo = {
+      ...updatedPlan,
+      version: 1,
+      plan: { ...updatedPlan.plan, silver: 10, gold: 80 },
+      statements: planResult.statements,
+    }
+    await api(lead, 'rewardPlan', 200, goldPromo)
+    const goldWallet = await api(buyer, 'me/rewards')
+    assert.equal(goldWallet.tier, 'Gold')
+    assert.equal(goldWallet.free, true)
+    const freightQuote = await api(sales, 'quote', 201, {
+      party,
+      freight: 150,
+      lines: [{ sku: 'T1', qty: 1 }],
+    })
+    assert.equal(freightQuote.freight, 0)
+    assert.equal(freightQuote.grand, 4100)
+    assert.equal((await api(buyer, 'me/quotes?id=' + freightQuote.id)).total, 4100)
     const result = await api(clerk, 'trial')
     const net = await pool.query(
       "SELECT sum(CASE WHEN debit='Receivables' THEN amount WHEN credit='Receivables' THEN -amount ELSE 0 END)::text AS due FROM genx.entries WHERE company='INV' AND branch='HQ'",

@@ -1,3 +1,4 @@
+import { enrollSale, benefits } from './loyalty.ts'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import { ensure, skuProfile, selectUnits, movement, qty, version, type Context } from './stock.ts'
@@ -62,12 +63,14 @@ export function orderPath(url: string) {
 const contact = z.string().trim().min(1).max(140)
 export const salesInputs = {
   preview: z.strictObject({
+    redeem: lkr.default(0),
     lines: z
       .array(z.strictObject({ id: z.string(), qty }))
       .min(1)
       .max(30),
   }),
   checkout: z.strictObject({
+    redeem: lkr.default(0),
     name: contact,
     phone: z
       .string()
@@ -186,19 +189,20 @@ async function reserve(ctx: Context, reservation: string, lines: { sku: string; 
 export async function sell(ctx: Context, name: string, data: unknown, policy: Policy) {
   const { db, scope, actor, day, role } = ctx
   if (name === 'preview') {
-    const { lines } = salesInputs.preview.parse(data)
+    const { lines, redeem } = salesInputs.preview.parse(data)
     return commercial(
       ctx,
       'preview',
       { party: actor, lines: cartLines(lines).map(({ sku, qty }) => ({ sku, qty })) },
       policy,
+      redeem,
     )
   }
   if (name === 'checkout' || name === 'order') {
     let estimate: string
     let detail
     if (name === 'checkout') {
-      const { lines, expectedTotal, ...info } = salesInputs.checkout.parse(data)
+      const { lines, expectedTotal, redeem, ...info } = salesInputs.checkout.parse(data)
       ensure(role === 'Customer', 'CUSTOMER_ONLY', 403)
       ensure(
         policy.tenders.online.includes(info.method) &&
@@ -213,6 +217,7 @@ export async function sell(ctx: Context, name: string, data: unknown, policy: Po
         'quote',
         { party: actor, lines: cart.map(({ sku, qty }) => ({ sku, qty })), expectedTotal },
         policy,
+        redeem,
       )
       ensure(
         quote.lines.every((l: { price: number }, i: number) => l.price === cart[i]?.price),
@@ -260,6 +265,10 @@ export async function sell(ctx: Context, name: string, data: unknown, policy: Po
     )
     ensure(created.rowCount, 'QUOTE_ALREADY_USED')
     const { reservation, ...order } = created.rows[0]
+    if (q.party && !pending) {
+      const reward = q.snapshot.benefits
+      if (reward) await enrollSale(ctx, order.id, q.party, reward)
+    }
     if (!pending) await reserve(ctx, reservation, q.snapshot.lines)
     return { ...order, total: q.snapshot.grand }
   }
@@ -278,6 +287,15 @@ export async function sell(ctx: Context, name: string, data: unknown, policy: Po
   )
   const snapshot = order.snapshot
   const key = [...scope, order.reservation]
+  if (role === 'Customer') {
+    ensure(name === 'cancel' && order.party === actor && order.actor === actor, 'ORDER_NOT_FOUND', 404)
+    ensure(['placed', 'pending_review'].includes(order.status), 'CANCELLATION_LOCKED')
+    const assigned = await db.query(
+      'SELECT 1 FROM genx.deliveries WHERE company=$1 AND branch=$2 AND sale=$3',
+      [...scope, id],
+    )
+    ensure(!assigned.rowCount, 'DISPATCH_ASSIGNED')
+  }
   if (order.detail.method === 'On account' && name !== 'cancel')
     ensure(role === 'Accounts' || role === 'Manager', 'CREDIT_REVIEW_REQUIRED', 403)
   ensure(role !== 'Sales' || order.actor === actor || order.actor === order.party, 'ORDER_NOT_FOUND', 404)
@@ -306,6 +324,8 @@ export async function sell(ctx: Context, name: string, data: unknown, policy: Po
       'preview',
       {
         party: order.party,
+        discount: snapshot.discount,
+        freight: snapshot.freight,
         lines: snapshot.lines.map((line: { sku: string; qty: number }) => ({ sku: line.sku, qty: line.qty })),
       },
       policy,
@@ -320,6 +340,12 @@ export async function sell(ctx: Context, name: string, data: unknown, policy: Po
       'REVIEW_REQUIRED',
     )
     ensure(order.expiry >= day && snapshot.policyVersion === policy.version, 'REPRICE_REQUIRED')
+    if (order.party && snapshot.benefits?.rule) {
+      // Orders awaiting review don't hold points. Recheck the wallet at acceptance.
+      const allowance = await benefits(ctx, order.party, snapshot.base, snapshot.benefits.redeem)
+      ensure(allowance.rule, 'REWARD_PLAN_CHANGED')
+      await enrollSale(ctx, id, order.party, snapshot.benefits)
+    }
     await reserve(ctx, order.reservation, snapshot.lines)
   }
   const stock = await db.query(
@@ -365,7 +391,8 @@ export async function sell(ctx: Context, name: string, data: unknown, policy: Po
     ensure(
       policy.tenders.counter.includes('On account') &&
         terms.enabled &&
-        !terms.overdue && !terms.uncleared &&
+        !terms.overdue &&
+        !terms.uncleared &&
         terms.used <= terms.limit,
       'CREDIT_UNAVAILABLE',
     )

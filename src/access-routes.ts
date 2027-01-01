@@ -110,6 +110,7 @@ export async function handleAccess(pool: Pool, key: Buffer, path: string, req: I
     if (financial) {
       const order=returnPath(req.url??'')??orderPath(req.url??'')
       if(order && order.branch!==user.branch)return await deny()
+      if(req.url?.startsWith('/api/v1/me/') && route!=='stops' && user.role!=='Customer')return await deny()
       if (!permitted.includes(financial.grant)) return await deny()
       if (financial.name==='review' && !permitted.includes('review')) return await deny()
       if (financial.name==='quote' && financial.write && 'discount' in financial.write.data &&

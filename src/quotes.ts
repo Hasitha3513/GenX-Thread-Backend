@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { benefits } from './loyalty.ts'
 import { z } from 'zod'
 import { ensure, price, qty, skuProfile, type Context } from './stock.ts'
 import { groupTree, identifier } from './tyres.ts'
@@ -68,8 +69,11 @@ export async function availableCredit(ctx: Context, id: string) {
     WHERE c.company=$1 AND c.branch=$2 AND c.party=$3 GROUP BY c.company,c.branch,c.party`,
     [...ctx.scope, id, ctx.day],
   )
-  const pending=await ctx.db.query(`SELECT EXISTS(SELECT 1 FROM genx.balances WHERE company=$1 AND branch=$2 AND party=$3 AND pending>0) AS blocked`,[...ctx.scope,id])
-  const uncleared=pending.rows[0].blocked
+  const pending = await ctx.db.query(
+    `SELECT EXISTS(SELECT 1 FROM genx.balances WHERE company=$1 AND branch=$2 AND party=$3 AND pending>0) AS blocked`,
+    [...ctx.scope, id],
+  )
+  const uncleared = pending.rows[0].blocked
   const terms = rows[0] ?? { enabled: false, limit: 0, days: 30, version: 0, used: 0, overdue: false }
   return {
     party: id,
@@ -79,7 +83,7 @@ export async function availableCredit(ctx: Context, id: string) {
   }
 }
 
-async function buildQuote(ctx: Context, raw: unknown, policy: Policy, preview = false) {
+async function buildQuote(ctx: Context, raw: unknown, policy: Policy, preview = false, redeem = 0) {
   const input = commercialInputs.quote.parse(raw)
   const { db, scope, actor, day } = ctx
   const expiry = input.validUntil ?? day
@@ -158,12 +162,16 @@ async function buildQuote(ctx: Context, raw: unknown, policy: Policy, preview = 
     })
   }
   const base = lines.reduce((value, x) => value + x.qty * x.price, 0)
-  const invoice = bill(base, policy.rules, day, false, input.discount)
-  const grand = invoice.grand + input.freight
+  const reward = input.party ? await benefits(ctx, input.party, base, redeem) : null
+  ensure(!redeem || (reward && input.party === actor && ctx.role === 'Customer'), 'CUSTOMER_ONLY', 403)
+  const discount = input.discount + redeem
+  const invoice = bill(base, policy.rules, day, false, discount)
+  const freight = reward?.free ? 0 : input.freight
+  const grand = invoice.grand + freight
   ensure(grand <= 1e12, 'TOTAL_TOO_LARGE', 422)
   ensure(input.expectedTotal === undefined || input.expectedTotal === grand, 'TOTAL_CHANGED')
   const priced = lines.map((l) => {
-    const net = l.price * l.qty - lineShare(lines, l.sku, input.discount, 0, l.qty)
+    const net = l.price * l.qty - lineShare(lines, l.sku, discount, 0, l.qty)
     const below =
       policy.marginBps > 0 &&
       (l.cost === null || BigInt(net) * BigInt(10000 - policy.marginBps) < BigInt(l.cost) * 10000n)
@@ -182,8 +190,9 @@ async function buildQuote(ctx: Context, raw: unknown, policy: Policy, preview = 
   }
   const snapshot = {
     ...invoice,
+    benefits: reward,
     grand,
-    freight: input.freight,
+    freight,
     day,
     lines: priced,
     policyVersion: policy.version,
@@ -199,9 +208,9 @@ async function buildQuote(ctx: Context, raw: unknown, policy: Policy, preview = 
   return { id, ...snapshot, lines: priced.map(({ cost, ...line }) => line), validUntil: expiry, approval }
 }
 
-export async function commercial(ctx: Context, name: string, data: unknown, policy: Policy) {
+export async function commercial(ctx: Context, name: string, data: unknown, policy: Policy, redeem = 0) {
   const { db, scope, day, actor } = ctx
-  if (name === 'quote' || name === 'preview') return buildQuote(ctx, data, policy, name === 'preview')
+  if (name === 'quote' || name === 'preview') return buildQuote(ctx, data, policy, name === 'preview', redeem)
   if (name === 'rate') {
     const row = priceRule.parse(data)
     if (row.party) await customer(ctx, row.party)
