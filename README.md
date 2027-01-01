@@ -218,3 +218,7 @@ Run migration 10 before serving the backend. See [Delivery and agent settlement]
 Apply migration 11 before starting the API. See [Customer accounts and loyalty](contracts/customer-accounts-loyalty.md) for profile editing, account statements, customer requests and loyalty settings. The authenticated customer and selected branch determine ownership. Redeem points through checkout in the same transaction as the order.
 
 Apply migration 12 before starting the API. See [HR and payroll](contracts/hr-payroll.md) for staff records, attendance, employee access, salary approval, payment and remittance.
+
+## Legacy workspace staging
+
+Apply migration 13 before starting the backend. Follow the [workspace staging guide](contracts/workspace-staging.md) to preview an authorized browser export, review balances and stage it in PostgreSQL.

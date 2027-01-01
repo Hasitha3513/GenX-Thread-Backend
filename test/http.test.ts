@@ -1,3 +1,4 @@
+import { workspaceChecks } from './workspace.ts'
 import { wallet } from '../src/loyalty.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -106,3 +107,5 @@ test('cancelled rewards keep grant expiry and a return can leave points owing', 
     -210,
   )
 })
+
+workspaceChecks()

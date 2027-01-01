@@ -1,0 +1,193 @@
+import { test } from 'node:test'
+import type { Pool } from 'pg'
+import assert from 'node:assert/strict'
+import { previewWorkspace, stageWorkspace } from '../src/workspace.ts'
+
+const branch = () => ({
+  revision: 2,
+  settings: {},
+  customers: [{ id: 'C' }],
+  suppliers: [{ id: 'S' }],
+  products: [{ id: 'P', shop: 2, depot: 1, cost: 35 }],
+  batches: [{ id: 'B', sku: 'P', date: '2026-02-01', shop: 2, depot: 1, cost: 35 }],
+  docs: [
+    {
+      id: 'D',
+      type: 'Sale',
+      date: '2026-02-02',
+      party: 'C',
+      status: 'Completed',
+      total: 120,
+      paid: 80,
+      lines: [
+        { id: 'P', qty: 1, serials: ['AB12'], parts: [{ batch: 'B', place: 'shop', qty: 1, cost: 35 }] },
+      ],
+    },
+    {
+      id: 'PO',
+      type: 'Purchase',
+      date: '2026-02-01',
+      party: 'S',
+      status: 'Received',
+      total: 300,
+      paid: 80,
+      lines: [{ id: 'P', qty: 4 }],
+    },
+  ],
+  cash: [],
+  history: [],
+  points: [{ party: 'C', ref: 'D', date: '2026-02-02', points: 3 }],
+  journals: [{ id: 'J', debit: 'Bank', credit: 'Capital', amount: 70, status: 'Posted', date: '2026-02-01' }],
+  ops: [
+    {
+      id: 'U',
+      kind: 'unit',
+      serial: 'AB12',
+      sku: 'P',
+      batch: 'B',
+      status: 'Issued',
+      invoice: 'D',
+      party: 'C',
+    },
+    { kind: 'employee', id: 'E' },
+    { kind: 'slip', id: 'S', period: '2026-02', employee: 'E', net: 90, status: 'Paid' },
+    {
+      kind: 'payroll',
+      id: 'PAY',
+      slip: 'S',
+      period: '2026-02',
+      employee: 'E',
+      date: '2026-02-28',
+      net: 90,
+      gross: 100,
+      cost: 115,
+      staffEPF: 8,
+      employerEPF: 12,
+      employerETF: 3,
+      apit: 2,
+      deduction: 0,
+      recovery: 0,
+    },
+  ],
+})
+const bytes = (data: unknown) => Buffer.from(JSON.stringify(data))
+export function workspaceChecks() {
+  test('Legacy salary arithmetic, invoice ownership and overpayments fail closed', () => {
+    const data = branch()
+    data.ops[3]!.cost = 120
+    data.docs[0]!.party = 'someoneElse'
+    data.docs[1]!.paid = 301
+    const report = previewWorkspace(bytes(data)).report.branches[0]!
+    assert.equal(report.totals.gross, 0)
+    assert.equal(report.totals.net, 0)
+    assert.equal(report.totals.receivables, 0)
+    assert.equal(report.totals.payables, 0)
+    assert.ok(report.issues.some((r) => r.issues.includes('SALARY_RECONCILIATION')))
+  })
+  test('Workspace preview detects duplicate keys and rejects malformed scope', () => {
+    const raw = JSON.stringify(branch())
+    assert.throws(() => previewWorkspace(Buffer.from('{"revision":1,' + raw.slice(1))))
+    assert.throws(() => previewWorkspace(bytes({ ...branch(), branches: [branch()] })))
+    assert.throws(() => previewWorkspace(bytes({ ...branch(), products: [{ id: 'P' }, { id: 'P' }] })))
+    assert.throws(() => previewWorkspace(bytes({ ...branch(), revision: -1 })))
+  })
+  test('Credentials in nested customer fields stay out of staging', () => {
+    const input = { ...branch(), customers: [{ id: 'C', profile: { token: 'secret' } }] }
+    const { records, report } = previewWorkspace(bytes(input))
+    assert.equal(report.branches[0]!.reconciled, false)
+    assert.ok(!JSON.stringify(records).includes('secret'))
+  })
+  test('Workspace conflicts block dependent links and isolate unreviewed lists', () => {
+    const data = branch()
+    data.batches[0]!.shop = 10
+    data.docs[1]!.date = '2026-02-30'
+    data.ops[0]!.party = 'other'
+    data.journals[0]!.amount = 4.25
+    const { records, report } = previewWorkspace(bytes({ ...data, extra: [{ id: 'X', password: 'secret' }] }))
+    const b = report.branches[0]!
+    assert.equal(b.sourceControls.receivables, 40)
+    assert.equal(b.reconciled, false)
+    assert.equal(b.totals.receivables, 0)
+    assert.equal(b.totals.payables, 0)
+    assert.equal(b.totals.debit, 0)
+    assert.equal(b.totals.points, 0)
+    assert.ok(b.issues.some((i) => i.disposition === 'quarantined'))
+    assert.ok(b.issues.some((i) => i.issues.includes('LOT_MISMATCH')))
+    assert.ok(b.issues.some((i) => i.issues.includes('SERIAL_OWNER')))
+    assert.ok(b.issues.some((i) => i.issues.includes('BLOCKED_REFERENCE')))
+    assert.ok(!JSON.stringify(records).includes('secret'))
+  })
+}
+export async function exerciseWorkspace(pool: Pool) {
+  const company = 'STAGE'
+  await pool.query("INSERT INTO genx.companies(code,name) VALUES ('STAGE','Test staging')")
+  await pool.query(
+    "INSERT INTO genx.branches(company,id,name) VALUES ('STAGE','HQ','Home'),('STAGE','B1','Depot')",
+  )
+  const raw = bytes({ ...branch(), branches: [{ ...branch(), branchId: 'B1' }] })
+  const { report } = previewWorkspace(raw)
+  const review = { company, report }
+  const home = report.branches[0]!
+  assert.equal(home.staged, 12)
+  assert.equal(home.reconciled, true)
+  assert.deepEqual(home.totals, {
+    receivables: 40,
+    payables: 220,
+    debit: 70,
+    credit: 70,
+    points: 3,
+    gross: 100,
+    net: 90,
+    cost: 115,
+    'lot:B:shop': 2,
+    'lot:B:depot': 1,
+    'lot:B:value': 105,
+  })
+  await assert.rejects(stageWorkspace(pool, company, Buffer.concat([raw, Buffer.from(' ')]), review))
+  await assert.rejects(stageWorkspace(pool, 'OTHER', raw, review))
+  const abort = bytes({ ...branch(), customers: [{ id: 'broken', name: String.fromCharCode(0) }] })
+  await assert.rejects(
+    stageWorkspace(pool, company, abort, { company, report: previewWorkspace(abort).report }),
+  )
+  assert.equal(
+    (await pool.query('SELECT count(*)::int AS n FROM genx.workspace_imports WHERE company=$1', [company]))
+      .rows[0].n,
+    0,
+  )
+  const edited = structuredClone(review)
+  edited.report.branches[0]!.revision = 27
+  await assert.rejects(stageWorkspace(pool, company, raw, edited), /REVIEW_CHANGED/)
+  const results = await Promise.all([1, 2].map(() => stageWorkspace(pool, company, raw, review)))
+  assert.equal(results.filter((r) => r.replay).length, 1)
+  const { rows } = await pool.query(
+    'SELECT branch,collection,legacy,target,links FROM genx.workspace_records WHERE company=$1 AND target IS NOT NULL',
+    [company],
+  )
+  assert.equal(rows.length, 24)
+  assert.equal(new Set(rows.map((r) => r.target)).size, 24)
+  for (const branch of ['HQ', 'B1']) {
+    const find = (c: string, k: string) =>
+      rows.find((r) => r.branch === branch && r.collection === c && r.legacy === k)
+    assert.equal(find('docs', 'D').links['lines.0'], find('products', 'P').target)
+    assert.equal(find('docs', 'D').links['lines.0.serials.0'], find('ops', 'U').target)
+    assert.equal(find('ops', 'PAY').links.slip, find('ops', 'S').target)
+  }
+  // Unknown collections remain traceable by their source position, with no staged payload.
+  const isolated = bytes({ ...branch(), unreviewed: [{ id: 'unknown', detail: 'sensitive' }] })
+  const reviewed = previewWorkspace(isolated).report
+  const isolatedResult = await stageWorkspace(pool, company, isolated, { company, report: reviewed })
+  assert.equal(isolatedResult.report.branches[0]!.reconciled, false)
+  const held = await pool.query(
+    "SELECT disposition,payload,target FROM genx.workspace_records WHERE company=$1 AND digest=$2 AND collection='unreviewed'",
+    [company, reviewed.sha256],
+  )
+  assert.deepEqual(held.rows, [{ disposition: 'quarantined', payload: null, target: null }])
+  const invalid = bytes({ ...branch(), branches: [{ ...branch(), branchId: 'MISSING' }] })
+  await assert.rejects(
+    stageWorkspace(pool, company, invalid, { company, report: previewWorkspace(invalid).report }),
+  )
+  assert.equal(
+    (await pool.query('SELECT * FROM genx.workspace_imports WHERE company=$1', [company])).rowCount,
+    2,
+  )
+}

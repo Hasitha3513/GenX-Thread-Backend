@@ -47,8 +47,8 @@ Collection requests accept cursor, limit (default 25, maximum 100), q, status, f
 ## Cutover rehearsal
 
 1. Use an authorized export from a disposable profile first. Preserve original bytes privately. Run `python3 preview.py workspace.json` on the exported workspace only. The read-only check reports a digest, branch revisions, counts and fields needing review. Duplicate IDs within a collection, nested branches, malformed lists and invalid revisions block the preview.
-2. For Phase 13 implement a staging importer. Map company, branch, collection and legacy ID to each new ID. Verify foreign keys, dates, money units, serial ownership, opening stock and document links. Quarantine unknown collections until reviewed. Record every exclusion and conflict. Reconcile branch stock by lot, outstanding receivables, payables, journal totals, points and payroll totals with the source.
+2. Run the [Phase 13 staging importer](workspace-staging.md). Review branch balances, conflicts, quarantined collections and explicit exclusions before cutover.
 3. Pause writes for the final export. Recheck digest and revisions. Import once per company and source digest in a transaction. Suppress notifications and external payment effects during import. Compare post-import balances and counts before enabling live reads.
 4. Preserve the previous build and original browser backup. If validation fails, roll back staging and retain the source. After live writes start, capture and reconcile those writes before switching providers. Resolve pending offline receipts individually.
 
-Run `python3 -B -m unittest test_preview` in contracts for synthetic checks. The preview covers workspace structure and duplicate IDs. Financial reconciliation, full legacy field transformations and live database writes belong to the importer.
+Run `python3 -B -m unittest test_preview` in contracts for synthetic checks. The preview covers workspace structure and duplicate IDs.
