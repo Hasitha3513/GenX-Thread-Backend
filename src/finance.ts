@@ -1,3 +1,4 @@
+import {returnInputs,handleReturn,listReturns,returnPath} from './returns.ts'
 import { paymentInputs, pay, paymentReport } from './payments.ts'
 import type { IncomingMessage } from 'node:http'
 import { orderPath, salesInputs, sell, documents } from './sales.ts'
@@ -7,12 +8,13 @@ import { ensure, type Context } from './stock.ts'
 import { availableCredit, commercial, commercialInputs } from './quotes.ts'
 import { bookInputs, books, changeBooks, manualAccounts, settings } from './books.ts'
 
-const writes = { ...commercialInputs, ...bookInputs, ...salesInputs, ...paymentInputs }
+const writes = { ...commercialInputs, ...bookInputs, ...salesInputs, ...paymentInputs,...returnInputs }
 const grants: Record<keyof typeof writes, string> = {
   payout: 'settlePayment',
   receipt: 'receivePayment',
   settle: 'settlePayment',
   closeCash: 'settlePayment',
+  requestReturn:'requestReturn',resolveReturn:'resolveReturn',refund:'makeRefund',
   pickupCredit: 'setCredit',
   preview: 'checkout',
   checkout: 'checkout',
@@ -38,6 +40,7 @@ const reads = new Map([
   ['payments', 'viewPayments'],
   ['balances', 'viewPayments'],
   ['cash', 'financeRead'],
+  ['returns','viewSales'],
   ['orders', 'viewSales'],
   ['invoices', 'viewSales'],
   ['settings', 'financeRead'],
@@ -61,7 +64,7 @@ export async function financeInput(name: string, req: IncomingMessage) {
   if (reads.has(name)) return { name, query, grant: reads.get(name)!, write: null }
   const op = name as keyof typeof writes
   const schema = writes[op]
-  const path = orderPath(req.url ?? '')
+  const path=returnPath(req.url??'')??orderPath(req.url ?? '')
   const fields = Object.keys(schema.shape).filter((key) => !path?.id || key !== 'id')
   const body = await readJson(req, fields)
   const parsed = schema.safeParse(path?.id ? { ...body, id: path.id } : body)
@@ -77,6 +80,7 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
   const { db, scope, actor, role } = ctx
   const { name, query, write } = req
   if (!write) {
+    if(name==='returns')return listReturns(ctx,query)
     if (['payments', 'balances', 'cash', 'payables', 'statement', 'paymentHistory'].includes(name))
       return paymentReport(ctx, name, query)
     if (name === 'orders' || name === 'invoices') return documents(ctx, name, query)
@@ -140,7 +144,7 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
     return previous.rows[0].response
   }
   const policy = await settings(ctx)
-  const result = Object.hasOwn(paymentInputs, name)
+  const result = Object.hasOwn(returnInputs,name)?await handleReturn(ctx,name,data,policy):Object.hasOwn(paymentInputs, name)
     ? await pay(ctx, name, data, policy)
     : Object.hasOwn(salesInputs, name)
       ? await sell(ctx, name, data, policy)
@@ -150,7 +154,7 @@ export async function finance(ctx: Context, req: Awaited<ReturnType<typeof finan
   await audit(
     'finance_' + name,
     result.id,
-    Object.hasOwn(paymentInputs, name)
+    Object.hasOwn(returnInputs,name)?{status:result.status,version:result.version}:Object.hasOwn(paymentInputs, name)
       ? { method: result.method, amount: result.amount, version: result.version }
       : name === 'checkout'
         ? { total: result.total }

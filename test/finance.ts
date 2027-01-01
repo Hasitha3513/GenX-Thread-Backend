@@ -398,6 +398,42 @@ export async function exerciseFinance(pool: Pool) {
         (item: { reference: string | null; purchase: string | null }) => !item.reference && !item.purchase,
       ),
     )
+    const requests='branches/HQ/invoices/'+issued.invoice+'/returns'
+    const returnBasket={sku:'T1',qty:1,reason:'Size mismatch',version:issued.version}
+    await api(buyer,requests,403,returnBasket)
+    await api(remote,requests,403,returnBasket)
+    await api(sales,requests,422,{...returnBasket,qty:2})
+    const firstRequest=await api(lead,requests,201,returnBasket)
+    const declined='branches/HQ/returns/'+firstRequest.id+'/decision'
+    await api(lead,declined,403,{approve:false,version:1})
+    const requestedReturn=await api(sales,'requestReturn',201,{...returnBasket,id:posted.invoice,version:posted.version})
+    const route='branches/HQ/returns/'+requestedReturn.id+'/decision'
+    const accept={approve:true,version:1,restock:false}
+    await api(sales,route,403,accept)
+    await api(remote,'returns?id='+requestedReturn.id,404)
+    await api(lead,route,422,{...accept,serials:['BAD-ONE']})
+    const issuedUnit=(await api(buyer,'invoices?id='+posted.invoice)).document.lines[0].units[0]
+    const serials=issuedUnit.serial?[issuedUnit.serial.toLowerCase()]:[]
+    const approval={...accept,serials,untagged:1-serials.length}
+    const decisions=await Promise.all([1,2].map(()=>api(lead,route,[200,409],approval)))
+    assert.deepEqual(decisions.map(r=>r.http).sort(),[200,409])
+    const completed=decisions.find(r=>r.http===200)
+    assert.equal(completed.refund,4100)
+    assert.equal(completed.credit,0)
+    const inspected=(await api(buyer,'returns?id='+requestedReturn.id))
+    assert.equal(inspected.details.cost,undefined)
+    assert.equal((await pool.query("SELECT held FROM genx.lots WHERE id=$1",[completed.allocations[0].target])).rows[0].held,true)
+    await api(lead,'settle',409,{id:(await api(clerk,'payments?invoice='+posted.invoice)).items.find((r:{method:string})=>r.method==='Bank transfer').id,version:1,decision:'Reverse',note:'Already refunded'})
+    const payout={id:requestedReturn.id,version:2,amount:4100,method:'Bank transfer',reference:'RET-451'}
+    await api(sales,'refund',403,payout)
+    await api(clerk,'refund',409,{...payout,amount:1})
+    const paidReturn=await api(clerk,'refund',201,payout,'refund-ok')
+    assert.equal((await api(clerk,'refund',201,payout,'refund-ok')).payment,paidReturn.payment)
+    await api(clerk,'refund',409,payout)
+    await api(sales,requests,422,returnBasket)
+    const rejection=await api(lead,'returns?id='+firstRequest.id)
+    assert.equal(rejection.status,'pending')
+
     const result = await api(clerk, 'trial')
     const net = await pool.query(
       "SELECT sum(CASE WHEN debit='Receivables' THEN amount WHEN credit='Receivables' THEN -amount ELSE 0 END)::text AS due FROM genx.entries WHERE company='INV' AND branch='HQ'",

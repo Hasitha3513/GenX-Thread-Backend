@@ -76,7 +76,7 @@ export const paymentInputs = {
   }),
   closeCash: z.strictObject({ day: z.iso.date(), counted: lkr }),
 }
-async function cash(ctx: Context, day: string) {
+export async function cash(ctx: Context, day: string) {
   const result = await ctx.db.query(
     `SELECT coalesce(sum(CASE WHEN debit='Cash' THEN amount ELSE -amount END),0)::float8 AS expected,
  EXISTS(SELECT 1 FROM genx.cash_closings WHERE company=$1 AND branch=$2 AND day=$3) AS closed
@@ -169,7 +169,7 @@ export async function paymentReport(ctx: Context, name: string, query: URLSearch
     return { items: rows }
   }
   const { rows } = await db.query(
-    `SELECT invoice,sale,day::text,party,total::float8 AS total,paid::float8 AS paid,pending::float8 AS pending,
+    `SELECT invoice,sale,day::text,party,credited::float8 AS credited,refundable::float8 AS refunds,total::float8 AS total,paid::float8 AS paid,pending::float8 AS pending,
  (total-paid)::float8 AS balance,(total-paid-pending)::float8 AS available FROM genx.balances
  WHERE company=$1 AND branch=$2 AND ($3::uuid IS NULL OR invoice=$3) AND ($4::uuid IS NULL OR party=$4)
  ORDER BY day DESC,invoice LIMIT 501`,
@@ -272,6 +272,10 @@ export async function pay(ctx: Context, name: string, data: unknown, policy: Pol
   )
   // Pending payments reserve capacity only. Clearance and reversal affect both books and credit.
   const delta = state === 'Cleared' ? amount : state === 'Reversed' ? -amount : 0
+  if (!supplier && delta<0) {
+    const applied=await db.query('SELECT paid::float8 AS paid,refundable::float8 AS refunds FROM genx.balances WHERE company=$1 AND branch=$2 AND invoice=$3',[...scope,invoice])
+    ensure(applied.rows[0].paid>=applied.rows[0].refunds,'RETURN_ALREADY_APPLIED')
+  }
   if (delta) {
     const asset = method === 'Cash' ? 'Cash' : 'Bank'
     const control = supplier ? 'Trade payables' : 'Receivables'
