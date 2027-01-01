@@ -1,3 +1,4 @@
+import { cell } from '../src/reports.ts'
 import { workspaceChecks } from './workspace.ts'
 import { wallet } from '../src/loyalty.ts'
 import assert from 'node:assert/strict'
@@ -109,3 +110,12 @@ test('cancelled rewards keep grant expiry and a return can leave points owing', 
 })
 
 workspaceChecks()
+
+test('CSV quotes multiline cells and protects spreadsheet text while keeping signed amounts numeric', () => {
+  assert.equal(cell('tyre "A",\r\nB'), '"tyre ""A"",\r\nB"')
+  for (const raw of ['=2+2', '   -sum', '+cmd', '@alias', '\tvalue', '\uFEFF  =test', '\nnow', '＝1']) {
+    assert.ok(cell(raw).startsWith(String.fromCharCode(34, 39)))
+  }
+  assert.equal(cell(-32), '-32')
+  assert.equal(cell(null), '""')
+})

@@ -19,7 +19,9 @@ export function allowedNow(policy: Window, date: string, clock: string) {
   return policy.days.includes(weekday)
 }
 
-export const actions = ['staffRead','ownStaff','payRead','manageEmployees','attendance','payRules','approveLeave','ownLeave','payItems','paySalaries','preparePayroll','approvePayroll','viewMember','editMember','manageRewards','customerDesk','runStop','viewStops','assignAgent','agentBooks','requestReturn','resolveReturn','makeRefund','viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','manageAccess', 'setLimits', 'Expense', 'Purchase', 'Margin', 'Discount', 'review', 'audit', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock', 'controlStock', 'matchBill','financeRead','quotePrice','creditRead','makeJournal','checkJournal','setPricing','setCredit','lockBooks','holdCredit']
+export const actions = [
+  'reportsRead', 'exportReports',
+  'staffRead','ownStaff','payRead','manageEmployees','attendance','payRules','approveLeave','ownLeave','payItems','paySalaries','preparePayroll','approvePayroll','viewMember','editMember','manageRewards','customerDesk','runStop','viewStops','assignAgent','agentBooks','requestReturn','resolveReturn','makeRefund','viewPayments','receivePayment','settlePayment','viewSales','issueInvoice','manageAccess', 'setLimits', 'Expense', 'Purchase', 'Margin', 'Discount', 'review', 'audit', 'catalogueRead', 'manageCatalogue', 'checkAvailability', 'stockRead', 'purchaseRead', 'stock', 'controlStock', 'matchBill','financeRead','quotePrice','creditRead','makeJournal','checkJournal','setPricing','setCredit','lockBooks','holdCredit']
 const grants = new Map([
   ['Manager', actions],
   ['Customer',['viewMember','editMember','viewPayments','checkout','viewSales']],
@@ -32,7 +34,7 @@ const grants = new Map([
 ])
 
 export function permissions(role: string, denied: string[], readOnly: boolean) {
-  return (grants.get(role) ?? []).filter(action => !denied.includes(action) && (!readOnly || (role==='Employee' && action==='ownStaff') || ['financeRead','creditRead','audit','catalogueRead','checkAvailability', 'stockRead','purchaseRead'].includes(action)))
+  return (grants.get(role) ?? []).filter(action => !denied.includes(action) && (!readOnly || (role==='Employee' && action==='ownStaff') || ['reportsRead','financeRead','creditRead','audit','catalogueRead','checkAvailability', 'stockRead','purchaseRead'].includes(action)))
 }
 
 export function canReview(user: { id: string; role: string }, row: {

@@ -159,7 +159,7 @@ export async function exerciseFinance(pool: Pool) {
       debit: 'Operating expenses',
       credit: 'Accrued expenses',
       amount: 3000,
-      note: 'Accrual',
+      note: '=SUM(1,2) "posted"',
     }
     await api(clerk, 'journal', 422, { ...pair, opening: true })
     const opening = await api(clerk, 'journal', 201, {
@@ -799,6 +799,153 @@ export async function exerciseFinance(pool: Pool) {
       )
       await api(hrUser, 'exitEmployee', 200, { id: extra.id, version: 1, exit: day, note })
       await api(outsider, 'me/employment', 401)
+    }
+    {
+      const reports = 'branches/HQ/reports'
+      const requestReport = (user: typeof lead, query: string, status = 200) =>
+        api(user, reports + '?' + query, status)
+      for (const type of [
+        'credits',
+        'settlements',
+        'petty',
+        'income',
+        'agents',
+        'sales',
+        'tyres',
+        'customers',
+        'cash',
+        'expenses',
+        'receivables',
+        'payables',
+        'stock',
+        'batches',
+        'reorder',
+        'purchases',
+        'quotes',
+        'returns',
+        'movements',
+        'ledger',
+        'trial',
+        'cheques',
+        'rewards',
+        'taxes',
+      ]) {
+        const view = await requestReport(lead, 'type=' + type)
+        assert.ok(Array.isArray(view.items), type)
+        assert.equal(view.type, type)
+      }
+      const pnl = await requestReport(lead, 'type=income')
+      const current = await api(lead, 'trial')
+      assert.equal(String(pnl.totals.profit), current.net)
+      const ledger = await requestReport(lead, 'type=trial')
+      assert.equal(String(ledger.totals.debit), String(current.debit))
+      assert.equal(ledger.totals.net, 0)
+      await requestReport(lead, 'type=statement', 400)
+      await requestReport(lead, 'type=ledger&party=' + party, 400)
+      const statementQuery = 'type=statement&party=' + party
+      const statementGrid = await requestReport(lead, statementQuery)
+      assert.equal(statementGrid.items[0].kind, 'Opening')
+      assert.equal(statementGrid.totals.debit - statementGrid.totals.credit, 4100)
+      assert.equal(statementGrid.items.at(-1).balance, 4100)
+      const grid = await requestReport(lead, 'type=sales&limit=1&sort=gross&direction=desc')
+      assert.equal(grid.items.length, 1)
+      assert.ok(grid.count > 1)
+      assert.equal(grid.nextOffset, 1)
+      const more = await requestReport(
+        lead,
+        'type=sales&limit=1&sort=gross&direction=desc&offset=1&snapshot=' + grid.snapshot,
+      )
+      assert.notEqual(grid.items[0].id, more.items[0].id)
+      assert.equal(grid.totals.gross, more.totals.gross)
+      const lotView = await requestReport(lead, 'type=batches')
+      const stockView = await requestReport(lead, 'type=stock')
+      assert.equal(stockView.totals.value, lotView.totals.value)
+      const byItem = await requestReport(lead, 'type=tyres')
+      assert.equal(byItem.totals.margin, byItem.totals.revenue - byItem.totals.cost)
+      assert.ok(byItem.totals.cost > 0)
+      const dueReport = await requestReport(lead, 'type=receivables')
+      assert.equal(dueReport.totals.outstanding, 4100)
+      const isolated = await api(remote, 'branches/B1/reports?type=sales')
+      assert.equal(isolated.items.length, 0)
+      assert.equal(isolated.totals.gross, 0)
+
+      const one = grid.items[0]
+      const chosen = 'type=sales&columns=id,gross&id=' + one.id
+      const preview = await requestReport(lead, chosen)
+      assert.deepEqual(preview.items, [{ id: one.id, gross: one.gross }])
+      assert.deepEqual(preview.totals, { gross: one.gross })
+      await requestReport(buyer, 'type=sales', 403)
+      await requestReport(remote, 'type=sales', 403)
+      await requestReport(lead, 'type=sales&type=ledger', 400)
+      await requestReport(lead, 'type=stock&from=' + day, 400)
+      await requestReport(lead, 'type=ledger&columns=id,password', 400)
+      await requestReport(lead, 'type=quotes&sort=__proto__', 400)
+      await requestReport(lead, 'type=receivables&from=2025-02-30', 400)
+      await requestReport(lead, 'type=ledger&from=' + day + '&to=2000-01-01', 400)
+      await requestReport(lead, 'type=stock&snapshot=' + 'f'.repeat(64), 409)
+      const download = (user: typeof lead, q: string) =>
+        fetch(base + reports + '.csv?' + q, { headers: { Authorization: 'Bearer ' + user.token } })
+      await requestReport(lead, chosen)
+      const mismatched = await download(lead, 'type=sales&snapshot=' + preview.snapshot)
+      assert.equal(mismatched.status, 409)
+      const changedFields = await download(lead, chosen.replace('id,gross','id') + '&snapshot=' + preview.snapshot)
+      assert.equal(changedFields.status, 409)
+      const csvResponse = await download(lead, chosen + '&snapshot=' + preview.snapshot)
+      assert.equal(csvResponse.status, 200)
+      assert.match(csvResponse.headers.get('content-type')!, /^text\/csv/)
+      assert.match(csvResponse.headers.get('content-disposition')!, /^attachment/)
+      assert.equal(csvResponse.headers.get('cache-control'), 'no-store')
+      const [header, detail, total] = (await csvResponse.text()).trim().split('\r\n')
+      assert.ok(header!.endsWith('"id","gross"'))
+      assert.ok(detail!.includes(preview.snapshotAt))
+      assert.ok(detail!.endsWith('"' + one.id + '",' + one.gross))
+      assert.ok(total!.endsWith('"total","",' + one.gross))
+      assert.equal((await download(lead, 'type=sales&id=' + randomUUID())).status, 403)
+      assert.equal((await download(remote, chosen)).status, 403)
+      assert.equal((await download(buyer, chosen)).status, 403)
+      assert.equal((await download(lead, 'type=sales&limit=1')).status, 400)
+      await requestReport(lead, 'type=sales&scope=selected', 400)
+      await requestReport(lead, chosen + '&scope=all', 400)
+      await requestReport(lead, 'type=ledger&q=%00', 400)
+      assert.equal((await download(remote, 'type=sales&snapshot=' + preview.snapshot)).status, 403)
+      const all = await download(
+        lead,
+        'type=sales&scope=all&sort=gross&direction=desc&snapshot=' + grid.snapshot,
+      )
+      assert.equal(all.status, 200)
+      const allLines = (await all.text()).trim().split('\r\n')
+      assert.equal(allLines.length, grid.count + 2)
+      assert.ok(allLines.at(-1)!.endsWith(',' + grid.totals.gross))
+      const scoped = await requestReport(
+        lead,
+        'type=ledger&from=' + past + '&to=' + past + '&q=SUM%281%2C2%29',
+      )
+      assert.ok(scoped.items.length > 0 && scoped.items.every((row: { date: string }) => row.date === past))
+      const oldQuotes = await requestReport(lead, 'type=quotes')
+      await api(sales, 'quote', 201, { party, lines: [{ sku: 'T1', qty: 1 }] })
+      assert.equal((await download(lead, 'type=quotes&snapshot=' + oldQuotes.snapshot)).status, 409)
+      const guarded = await download(lead, 'type=ledger&columns=note,amount&q=SUM%281%2C2%29')
+      assert.equal(guarded.status, 200)
+      assert.ok((await guarded.text()).includes(String.fromCharCode(34, 39) + '=SUM(1,2) ""posted""'))
+      const restricted = await account('Manager')
+      const permittedGrid = await requestReport(restricted, 'type=ledger')
+      await pool.query("UPDATE genx.memberships SET denied=ARRAY['exportReports'] WHERE account=$1", [
+        restricted.id,
+      ])
+      assert.equal((await download(restricted, 'type=ledger&snapshot=' + permittedGrid.snapshot)).status, 403)
+      await pool.query("UPDATE genx.memberships SET denied=ARRAY['financeRead'] WHERE account=$1", [
+        restricted.id,
+      ])
+      await requestReport(restricted, 'type=ledger', 403)
+      assert.equal((await download(restricted, 'type=ledger')).status, 403)
+      const logged = await pool.query(
+        "SELECT details FROM genx.audit WHERE actor=$1 AND action='report_export' AND target='sales'",
+        [lead.id],
+      )
+      assert.equal(logged.rowCount, 2)
+      const details = logged.rows.map((r) => r.details)
+      assert.equal(details.find((r) => r.scope === 'selected').count, 1)
+      assert.equal(details.find((r) => r.scope === 'all').count, grid.count)
     }
     assert.equal(result.debit, result.credit)
     await assert.rejects(pool.query('DELETE FROM genx.entries'), /append only/)

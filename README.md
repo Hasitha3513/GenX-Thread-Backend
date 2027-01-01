@@ -222,3 +222,7 @@ Apply migration 12 before starting the API. See [HR and payroll](contracts/hr-pa
 ## Legacy workspace staging
 
 Apply migration 13 before starting the backend. Follow the [workspace staging guide](contracts/workspace-staging.md) to preview an authorized browser export, review balances and stage it in PostgreSQL.
+
+## Reports and CSV exports
+
+[Phase 14 reporting API](contracts/reports-csv.md) covers branch reports, authorized row selection, snapshot checks, totals and spreadsheet-safe CSV downloads. It uses the existing migration 13 database.

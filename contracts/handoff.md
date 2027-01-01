@@ -25,6 +25,8 @@ Collection requests accept cursor, limit (default 25, maximum 100), q, status, f
 
 ## Files and reports
 
+See the [Phase 14 reporting API](reports-csv.md) for branch views and CSV downloads.
+
 - CSV tables use the same authorized filters, columns, selection and sort as their source view. Include a stable snapshot time. Distinguish selected IDs from all matching rows. Reject unauthorized IDs and recheck access at download. Escape quotes, delimiters, newlines and spreadsheet formula prefixes for text. Reconcile exported totals against the filtered ledger.
 - Inventory, batches, movements, sales, cheques, rewards, credits, accounting, tax, petty cash, agent earnings, finance and statements use the grid or direct CSV exporters. See inventory.json for source locations. Keep bank statement upload separate. Validate headers, account, duplicate rows and amounts in a preview before confirming a match.
 - Use the existing browser print templates with server document snapshots for invoices, statements, payslips and subscription bills. Keep original tax rates and line order. Repeat the one-page and 48-line print checks.

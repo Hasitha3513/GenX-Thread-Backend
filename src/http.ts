@@ -1,3 +1,4 @@
+import { reportPath, reportRoute } from './reports.ts'
 import {hrPath} from './hr.ts'
 import {returnPath} from './returns.ts'
 import {orderPath} from './sales.ts'
@@ -18,13 +19,21 @@ export function createApp(check: () => Promise<void>, log: (line: string) => voi
     res.setHeader('Content-Type', 'application/json')
     const path = req.url?.split('?')[0] ?? ''
     const memberRoute=/^\/api\/v1\/me\/(orders|invoices|requests|returns|quotes)\/[a-f0-9-]{36}$/.exec(path)
-    const route = memberRoute ? '/api/v1/me/'+memberRoute[1] : hrPath(path,req.method)?.route ?? returnPath(path)?.route ?? orderPath(path)?.route ?? inventoryPath(path,req.method)?.route ?? publicRoute(path) ?? (path === '/health/live' || path === '/health/ready' || api?.routes.has(path) ? path : 'unknown')
+    const route = reportPath(path) ? reportRoute
+      : memberRoute ? '/api/v1/me/'+memberRoute[1] : hrPath(path,req.method)?.route ?? returnPath(path)?.route ?? orderPath(path)?.route ?? inventoryPath(path,req.method)?.route ?? publicRoute(path) ?? (path === '/health/live' || path === '/health/ready' || api?.routes.has(path) ? path : 'unknown')
     res.once('finish', () => log(JSON.stringify({
       event: 'request', requestId, route, method: req.method, status: res.statusCode,
       durationMs: Math.round(performance.now() - started),
     })))
     function reply(status: number, body: object) {
       res.statusCode = status
+      if (Buffer.isBuffer(body)) {
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+        res.setHeader('Content-Disposition', 'attachment; filename="branch-report.csv"')
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        res.end(body)
+        return
+      }
       res.end(JSON.stringify({ ...body, requestId }))
     }
     if (route === 'unknown') return reply(404, { code: 'NOT_FOUND' })

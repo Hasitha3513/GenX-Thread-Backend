@@ -1,3 +1,4 @@
+import { readReport, reportPath, reportRoute } from './reports.ts'
 import {hrPath} from './hr.ts'
 import {returnPath} from './returns.ts'
 import {orderPath} from './sales.ts'
@@ -10,6 +11,7 @@ import { actions, allowedNow, canReview, permissions } from './access.ts'
 import { readJson, RequestError } from './request.ts'
 
 export const accessRoutes = new Map([
+  [reportRoute, 'GET'],
   ...inventoryRoutes,
   ...financeRoutes,
   ...Object.entries(management).map(([path, spec]) => [path, spec.method] as const),
@@ -108,6 +110,20 @@ export async function handleAccess(pool: Pool, key: Buffer, path: string, req: I
     if (!user.employed || (user.site && user.site !== user.assigned_site) ||
         (user.department && user.department !== user.assigned_department) ||
         !allowedNow(user, user.day, user.clock)) return await deny()
+    if (path === reportRoute) {
+      const match = reportPath(req.url ?? '')
+      const download = !!match?.[2]
+      if (!match || match[1] !== user.branch || !permitted.includes('reportsRead') ||
+          (download && !permitted.includes('exportReports'))) return await deny()
+      try {
+        const result = await readReport(db, user, req.url ?? '', download, permitted)
+        await audit(download ? 'report_export' : 'report_view', result.details.type, result.details)
+        return await finish(200, result.body)
+      } catch (error) {
+        if (error instanceof RequestError && error.status === 403) return await deny()
+        throw error
+      }
+    }
     if (financial) {
       const order=hrPath(req.url??'',req.method)??returnPath(req.url??'')??orderPath(req.url??'')
       if(order?.branch && order.branch!==user.branch)return await deny()
