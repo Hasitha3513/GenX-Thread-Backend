@@ -39,10 +39,10 @@ export async function exerciseAccess(pool: Pool) {
   try {
     const address = server.address()
     assert.ok(address && typeof address === 'object')
-    async function call(actor: { token: string }, path: string, status: number | number[], data?: object) {
+    async function call(actor: { token: string }, path: string, status: number | number[], data?: object, branch?: string) {
       const response = await fetch('http://127.0.0.1:' + (address as import('node:net').AddressInfo).port + '/api/v1/' + path, {
         method: data ? (path.startsWith('access/') ? 'PUT' : 'POST') : 'GET',
-        headers: { Authorization: 'Bearer ' + actor.token, 'Content-Type': 'application/json' },
+        headers: { ...(branch ? { 'X-Expected-Branch': branch } : {}), Authorization: 'Bearer ' + actor.token, 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
       })
       const json = await response.json()
@@ -53,6 +53,10 @@ export async function exerciseAccess(pool: Pool) {
     await call(stock, 'access/limits', 403, limits)
     await call(manager, 'access/limits', 200, limits)
     await call(manager, 'access/limits', 409, limits)
+    await call(depot, 'me/access', 409, undefined, 'STALE-BRANCH')
+    const current = await call(depot, 'me/access', 200)
+    assert.deepEqual(current.workspace, {linked:false, frozen:false, subscription:false, reports:true})
+    await call(depot, 'me/access', 200, undefined, current.branch)
     assert.equal((await call(depot, 'me/access', 200)).limits.expense, 100000)
     const request = { reason: 'Expense', amount: 51, department: 'Rent', reference: 'EXP-1', note: 'review' }
     await call(finance, 'approvals/request', 422, { ...request, amount: 50 })

@@ -98,10 +98,15 @@ export async function handleAccess(pool: Pool, key: Buffer, path: string, req: I
   try {
     await db.query('BEGIN')
     const user = await activeSession(db, key)
+    // The session decides scope. Reject a stale screen before any branch operation.
+    const expectedBranch = req.headers['x-expected-branch']
+    if (expectedBranch !== undefined && expectedBranch !== user.branch)
+      throw new RequestError(409, 'BRANCH_CHANGED')
     const scope: Scope = [user.company, user.branch]
-    if (req.method !== 'GET' && (await db.query(
+    const frozen = (req.method !== 'GET' || route === 'access') && !!(await db.query(
       "SELECT FROM genx.erp_cutovers WHERE company=$1 HAVING count(*)=1", [user.company]
-    )).rowCount) throw new RequestError(423, 'CUTOVER_FROZEN')
+    )).rowCount
+    if (req.method !== 'GET' && frozen) throw new RequestError(423, 'CUTOVER_FROZEN')
     const permitted = permissions(user.role, user.denied, user.readOnly)
     const limits = { expense: Number(user.expense), purchase: Number(user.purchase),
       departments: user.departments, version: user.version }
@@ -181,8 +186,20 @@ export async function handleAccess(pool: Pool, key: Buffer, path: string, req: I
       return await finish(input.version === 0 ? 201 : 200, result)
     }
     if (route === 'access') {
+      const personal = await db.query(
+        `SELECT EXISTS(SELECT FROM genx.employees WHERE company=$1 AND branch=$2 AND login=$3
+          AND joined<=$4 AND (departed IS NULL OR departed>=$4)) AS linked,
+          EXISTS(SELECT FROM genx.subscriptions WHERE company=$1 AND
+            (owner=$3 OR (desk=$3 AND expires>$4))) AS billing`,
+        [...scope, user.id, user.day],
+      )
+      const { linked, billing } = personal.rows[0]
+      const subscription = billing && user.branch === 'HQ' && !user.readOnly &&
+        ((user.role === 'Manager' && permitted.includes('ownSubscription')) ||
+         (user.role === 'Accounts' && permitted.includes('paySubscription')))
       return await finish(200, { company: user.company, branch: user.branch, role: user.role,
         readOnly: user.readOnly, actions: permitted, timezone: user.timezone,
+        workspace: { linked, frozen, subscription, reports: permitted.includes('reportsRead') && await reportsEnabled(db, user.company) },
         limits: permitted.length ? limits : undefined })
     }
     if (route === 'members') {
