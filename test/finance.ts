@@ -399,6 +399,13 @@ export async function exerciseFinance(pool: Pool) {
     assert.equal((await api(buyer, 'invoices?id=' + issued.invoice)).available, 4100)
     const courier = await account('Agent')
     const alternate = await account('Agent')
+    const directory = (await api(lead, 'me/access')).workflows.agents
+    assert.deepEqual(
+      directory.map((a: { id: string }) => a.id).sort(),
+      [courier.id, alternate.id].sort(),
+    )
+    assert.deepEqual((await api(courier, 'me/access')).workflows.agents, [])
+    assert.deepEqual((await api(remote, 'me/access')).workflows.agents, [])
     await api(lead, 'policy', 200, { version: 5, rules: [], marginBps: 0 })
     await api(lead, 'branches/HQ/opening', 201, {
       sku: 'T1',
@@ -727,6 +734,13 @@ export async function exerciseFinance(pool: Pool) {
         ['Deduction', 300],
       ])
         await api(clerk, 'payItem', 200, { employee, period, component, amount, note })
+      const components = 'payItems?period=' + period + '&employee=' + employee
+      assert.deepEqual((await api(remote, components)).items, [])
+      const items = (await api(clerk, components)).items
+      assert.equal(items.length, 3)
+      assert.ok(items.every((item: {version:number;employee:string})=>item.employee===employee && item.version===1))
+      await api(worker, components, 403)
+      await api(clerk, components + '&branch=HQ', 400)
       const draft = { period, employees: [employee], confirm: true, note }
       await api(remote, runs, 403, draft)
       await api(clerk, runs, 400, { ...draft, employees: [employee, employee] })

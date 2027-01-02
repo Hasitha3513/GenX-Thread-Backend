@@ -235,6 +235,13 @@ const definitions: Record<string, Definition> = {
   },
 }
 
+// Navigation uses the same grants and date rules as report execution.
+export function availableReports(actions: string[]) {
+  return Object.entries(definitions)
+    .filter(([, report]) => report.grants.every((grant) => actions.includes(grant)))
+    .map(([type, report]) => ({ type, snapshot: !!report.snapshot }))
+}
+
 const options = z.strictObject({
   type: z.string(),
   party: z.uuid().optional(),
@@ -496,6 +503,7 @@ export async function readReport(
     details,
     body: {
       ...view,
+      fields,
       ids: selected.slice(offset, offset + limit).map((row) => row.id),
       items,
       totals,

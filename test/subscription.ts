@@ -160,6 +160,9 @@ export async function exerciseBilling(pool: Pool) {
     )
     await call(colleague, path, 403)
     await call(external, byId, 404)
+    const initialAccess = await call(owner, 'me/access', 200)
+    assert.equal(initialAccess.workspace.subscription, true)
+    assert.deepEqual(initialAccess.workflows.reports, [])
     await call(owner, reports, 403)
     const year = Number(today.slice(0, 4))
     const expires = String(year + 1) + '-12-31'
@@ -177,6 +180,7 @@ export async function exerciseBilling(pool: Pool) {
     await change(owner, 0, { ...grant, expires: today }, 422)
     await change(owner, 0, grant, 409, randomUUID(), '2001-01-01')
     await change(owner, 0, grant)
+    assert.equal((await call(payer, 'me/access', 200)).workspace.subscription, true)
     await call(colleague, path, 403)
     await change(payer, 1, { type: 'payer', enabled: false }, 403)
     const pay = { type: 'pay', id, ref: 'AT-01', amount: 300000, timeout: true }
@@ -233,6 +237,8 @@ export async function exerciseBilling(pool: Pool) {
     await change(payer, 5, { type: 'resolve', id, ref: last.ref, success: true })
     assert.equal((await call(payer, byId, 200)).state, 'PAID')
     await change(payer, 6, { type: 'addon', enabled: true })
+    const enabledAccess = await call(owner, 'me/access', 200)
+    assert.ok(enabledAccess.workflows.reports.some((r: { type: string }) => r.type === 'sales'))
     await call(owner, reports, 200)
     const updated = await book()
     assert.equal(updated.book.assignments.at(-1).reports, true)
@@ -269,6 +275,7 @@ export async function exerciseBilling(pool: Pool) {
       )
     }
     const ownerView = await book()
+    assert.equal((await call(payer, 'me/access', 200)).workspace.subscription, false)
     assert.equal(ownerView.eligibleSeats, 6)
     await pool.query("UPDATE genx.memberships SET denied='{}' WHERE company=$1 AND account=$2", [
       'BILL',

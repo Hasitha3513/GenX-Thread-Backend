@@ -1,7 +1,7 @@
 import { branchReconciliation } from './cutover.ts'
 import { billingPath,billingRoutes,billingFields,subscriptionRequest,reportsEnabled } from './subscriptions.ts'
 import { changeSchema } from './subscription-schema.ts'
-import { readReport, reportPath, reportRoute } from './reports.ts'
+import { availableReports, readReport, reportPath, reportRoute } from './reports.ts'
 import {hrPath} from './hr.ts'
 import {returnPath} from './returns.ts'
 import {orderPath} from './sales.ts'
@@ -197,9 +197,18 @@ export async function handleAccess(pool: Pool, key: Buffer, path: string, req: I
       const subscription = billing && user.branch === 'HQ' && !user.readOnly &&
         ((user.role === 'Manager' && permitted.includes('ownSubscription')) ||
          (user.role === 'Accounts' && permitted.includes('paySubscription')))
+      const reports = permitted.includes('reportsRead') && await reportsEnabled(db, user.company)
+      const agents = permitted.includes('assignAgent') || permitted.includes('agentBooks')
+        ? (await db.query(
+          `SELECT a.id,a.name FROM genx.accounts a JOIN genx.memberships m ON a.company=m.company AND a.id=m.account
+           WHERE a.company=$1 AND m.branch=$2 AND a.role='Agent' AND a.active AND m.employed
+           ORDER BY a.name,a.id`, scope,
+        )).rows
+        : []
       return await finish(200, { company: user.company, branch: user.branch, role: user.role,
         readOnly: user.readOnly, actions: permitted, timezone: user.timezone,
-        workspace: { linked, frozen, subscription, reports: permitted.includes('reportsRead') && await reportsEnabled(db, user.company) },
+        workspace: { linked, frozen, subscription, reports },
+        workflows: { day: user.day, agents, reports: reports ? availableReports(permitted) : [] },
         limits: permitted.length ? limits : undefined })
     }
     if (route === 'members') {

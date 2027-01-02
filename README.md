@@ -223,6 +223,12 @@ Apply migration 12 before starting the API. See [HR and payroll](contracts/hr-pa
 
 Apply migration 13 before starting the backend. Follow the [workspace staging guide](contracts/workspace-staging.md) to preview an authorized browser export, review balances and stage it in PostgreSQL.
 
+## Branch workspace contracts
+
+GET /api/v1/me/access returns workflows.day in branch time, workflows.agents (active branch agents visible to dispatch or settlement staff) and workflows.reports (entitled report types with their snapshot date rule). These are navigation hints. Each endpoint rechecks authorization, scope and version at execution.
+
+GET /api/v1/finance/payItems accepts period=YYYY-MM and an optional employee UUID. It requires payRead. The response contains up to 500 branch-scoped rows and a more flag. Cancel an open item using its current version and an audit note. Payroll commands still enforce period locks and separate approvers. Report JSON includes fields for choosing columns. CSV requests must preserve the reviewed filters and snapshot and omit pagination.
+
 ## Reports and CSV exports
 
 [Phase 14 reporting API](contracts/reports-csv.md) covers branch reports, authorized row selection, snapshot checks, totals and spreadsheet-safe CSV downloads. It uses the existing migration 13 database.

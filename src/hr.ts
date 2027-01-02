@@ -62,6 +62,7 @@ export async function hrReport(ctx: Context, name: string, query: URLSearchParam
     payrollRun: ['id'],
     eligibility: ['period', 'employee'],
     liabilities: ['period', 'fund'],
+    payItems: ['period','employee'],
     advances: ['employee'],
     salaryPayments: ['period'],
   }
@@ -76,6 +77,17 @@ export async function hrReport(ctx: Context, name: string, query: URLSearchParam
   const { id, fund } = parsed.data
   const employee = self ? await own(ctx) : parsed.data.employee
   const m = parsed.data.period ?? day.slice(0, 7)
+  if (name === 'payItems') {
+    const result = await db.query(
+      `SELECT p.id,p.employee,e.code,e.name,p.component,p.amount::float8 AS amount,p.epf,p.etf,
+       p.note,p.cancelled::text,p.reason,CASE WHEN p.cancelled IS NULL THEN 1 ELSE 2 END AS version
+       FROM genx.pay_items p JOIN genx.employees e ON (e.company,e.branch,e.id)=(p.company,p.branch,p.employee)
+       WHERE p.company=$1 AND p.branch=$2 AND p.period=$3 AND ($4::uuid IS NULL OR p.employee=$4)
+       ORDER BY e.code,p.id LIMIT 501`,
+      [...scope, m, employee],
+    )
+    return { items: result.rows.slice(0, 500), more: result.rows.length > 500 }
+  }
   if (name === 'payrollRun') {
     ensure(id, 'RUN_REQUIRED', 400)
     return run(ctx, id)

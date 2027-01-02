@@ -288,6 +288,7 @@ export const hrReads = new Map([
   ['payrollRun', 'payRead'],
   ['eligibility', 'payRead'],
   ['liabilities', 'payRead'],
+  ['payItems', 'payRead'],
   ['advances', 'payRead'],
   ['salaryPayments', 'payRead'],
 ])
